@@ -1,0 +1,122 @@
+//! Public facade: byte chunks in, snapshots and a strict finish out.
+
+use crate::buffer::Buffer;
+use crate::error::FinishError;
+use crate::snapshot::snapshot;
+use crate::state::Machine;
+use serde_json::Value;
+
+/// Streaming partial-JSON parser. Never fails on `feed`; `finish` decides
+/// whether the stream was one complete, strict JSON document.
+///
+/// # Example
+/// ```
+/// use deltajson::Parser;
+///
+/// let mut p = Parser::new();
+/// // LLM tool-call arguments arrive split at arbitrary byte boundaries:
+/// p.feed(b"{\"files\": [\"a.rs\", \"b.rs\"");
+/// // Live snapshot mid-stream: closed content is visible, the open
+/// // container is auto-closed, incomplete pieces are dropped.
+/// assert_eq!(
+///     p.snapshot(),
+///     serde_json::json!({"files": ["a.rs", "b.rs"]})
+/// );
+/// p.feed(b"]}");
+/// assert!(p.is_complete());
+/// assert_eq!(
+///     p.finish().unwrap(),
+///     serde_json::json!({"files": ["a.rs", "b.rs"]})
+/// );
+/// ```
+pub struct Parser {
+    buffer: Buffer,
+    machine: Machine,
+    max_depth: usize,
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Parser {
+    /// A parser with the default depth limit (512).
+    pub fn new() -> Self {
+        Self::with_max_depth(512)
+    }
+
+    /// A parser with a custom nesting depth limit. Content nested deeper
+    /// than `max_depth` is consumed and discarded; `finish` reports
+    /// [`FinishError::DepthLimitExceeded`].
+    pub fn with_max_depth(max_depth: usize) -> Self {
+        Self {
+            buffer: Buffer::new(),
+            machine: Machine::new(max_depth),
+            max_depth,
+        }
+    }
+
+    /// Feed the next chunk of raw bytes. Chunk boundaries may fall anywhere
+    /// (mid-character, mid-escape, mid-number); invalid UTF-8 bytes become
+    /// `U+FFFD`. This never errors and never panics.
+    pub fn feed(&mut self, chunk: &[u8]) {
+        self.buffer.push(chunk);
+        let s = self.buffer.take();
+        if !s.is_empty() {
+            self.machine.feed_str(&s);
+        }
+    }
+
+    /// True once a complete top-level value has been seen.
+    pub fn is_complete(&self) -> bool {
+        self.machine.is_top_done()
+    }
+
+    /// Best-effort complete value for everything fed so far. Open strings
+    /// and containers are closed; pairs whose value never completed are
+    /// dropped. Never panics; `O(open content)` per call.
+    pub fn snapshot(&self) -> Value {
+        snapshot(&self.machine)
+    }
+
+    /// End the stream: flush any pending scalar and strictly validate that
+    /// exactly one complete JSON document was received.
+    pub fn finish(mut self) -> Result<Value, FinishError> {
+        self.machine.flush();
+        match self.machine.truncated() {
+            Some("multiple") => return Err(FinishError::MultipleTopLevel),
+            Some("depth") => return Err(FinishError::DepthLimitExceeded),
+            Some("syntax") => {
+                return Err(FinishError::InvalidSyntax(
+                    "structural syntax error while streaming".to_string(),
+                ))
+            }
+            Some("trailing") => {
+                return Err(FinishError::TrailingCharacters(
+                    "invalid content after the top-level value".to_string(),
+                ))
+            }
+            _ => {}
+        }
+        if !self.machine.is_top_done() {
+            return Err(FinishError::UnexpectedEnd);
+        }
+        // Incomplete UTF-8 bytes still buffered are trailing garbage.
+        let tail = self.buffer.take();
+        if !tail.is_empty() {
+            return Err(FinishError::TrailingCharacters(tail));
+        }
+        self.machine
+            .top_value()
+            .cloned()
+            .ok_or(FinishError::UnexpectedEnd)
+    }
+
+    /// Reset for reuse with the same depth limit.
+    pub fn reset(&mut self) {
+        self.buffer = Buffer::new();
+        self.machine = Machine::new(self.max_depth);
+    }
+}

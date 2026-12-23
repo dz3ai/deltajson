@@ -1,8 +1,5 @@
 //! Internal streaming JSON state machine (str in, Events out).
 //!
-//! Consumed by `snapshot` (Task 6) and `Parser` (Task 7); dead until then.
-#![allow(dead_code)]
-
 use crate::events::Event;
 use serde_json::Value;
 
@@ -15,6 +12,7 @@ type Reason = &'static str;
 const MULTIPLE: Reason = "multiple";
 const SYNTAX: Reason = "syntax";
 const DEPTH: Reason = "depth";
+const TRAILING: Reason = "trailing";
 
 fn is_ws(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r')
@@ -148,6 +146,9 @@ impl Machine {
     }
 
     /// Take the events emitted since the last call.
+    /// Unused by the v0.1 facade (snapshot reads frames directly); this is
+    /// the entry point for the v0.2 public event API.
+    #[allow(dead_code)]
     pub(crate) fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
@@ -336,8 +337,12 @@ impl Machine {
                     if is_ws(c) {
                         it.next();
                         self.mode = Mode::TopDone;
-                    } else {
+                    } else if matches!(c, 'n' | 't' | 'f' | '"' | '{' | '[' | '-' | '0'..='9') {
+                        // Something that could start another JSON document.
                         self.poison(MULTIPLE);
+                    } else {
+                        // Garbage that is not a document start.
+                        self.poison(TRAILING);
                     }
                 }
                 Mode::Literal { kind, rest } => {
@@ -887,6 +892,13 @@ mod tests {
         feed_all(&mut m, &[" "]);
         assert_eq!(m.truncated(), None, "whitespace after top is fine");
         feed_all(&mut m, &["x"]);
+        // Non-value-start garbage after the top value is "trailing";
+        // only content that could start another document is "multiple".
+        assert_eq!(m.truncated(), Some("trailing"));
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["true"]);
+        m.flush();
+        feed_all(&mut m, &["[1]"]);
         assert_eq!(m.truncated(), Some("multiple"));
     }
 

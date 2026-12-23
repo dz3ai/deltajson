@@ -8,9 +8,6 @@
 //! - Duplicate keys: last wins (serde_json `Map` insert semantics).
 //! - Nothing here can panic: any prefix has a defined snapshot.
 //!
-//! Consumed by `Parser` (Task 7); dead until then.
-#![allow(dead_code)]
-
 use crate::state::{Frame, Machine};
 use serde_json::Value;
 

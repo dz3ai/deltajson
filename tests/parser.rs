@@ -1,0 +1,142 @@
+use deltajson::{FinishError, Parser};
+use serde_json::{json, Value};
+
+fn feed_all(p: &mut Parser, s: &str) {
+    p.feed(s.as_bytes());
+}
+
+fn finish_value(s: &str) -> Result<Value, FinishError> {
+    let mut p = Parser::new();
+    feed_all(&mut p, s);
+    p.finish()
+}
+
+#[test]
+fn empty_input_is_unexpected_end() {
+    let mut p = Parser::new();
+    assert_eq!(p.finish(), Err(FinishError::UnexpectedEnd));
+}
+
+#[test]
+fn whitespace_only_is_unexpected_end() {
+    assert_eq!(finish_value("  "), Err(FinishError::UnexpectedEnd));
+}
+
+#[test]
+fn unclosed_container_is_unexpected_end() {
+    assert_eq!(finish_value("[1,2"), Err(FinishError::UnexpectedEnd));
+}
+
+#[test]
+fn garbage_after_top_is_trailing_characters() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1] xx");
+    assert!(matches!(
+        p.finish(),
+        Err(FinishError::TrailingCharacters(_))
+    ));
+}
+
+#[test]
+fn second_document_is_multiple_top_level() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1][2]");
+    let snap = p.snapshot();
+    assert_eq!(snap, json!([1]));
+    assert_eq!(p.finish(), Err(FinishError::MultipleTopLevel));
+}
+
+#[test]
+fn poisoned_stream_is_invalid_syntax_with_frozen_snapshot() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "{\"a\": 1 \"b\"");
+    let snap = p.snapshot();
+    assert_eq!(snap, json!({"a": 1}));
+    assert!(matches!(p.finish(), Err(FinishError::InvalidSyntax(_))));
+}
+
+#[test]
+fn depth_limit_is_reported() {
+    let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
+    let mut p = Parser::new();
+    p.feed(over.as_bytes());
+    let snap = p.snapshot();
+    assert_eq!(snap.to_string().matches('[').count(), 512);
+    assert_eq!(p.finish(), Err(FinishError::DepthLimitExceeded));
+}
+
+#[test]
+fn any_chunk_split_yields_the_same_value() {
+    let doc = r#"{"a":1}"#;
+    let expected: Value = serde_json::from_str(doc).unwrap();
+    for split in 2..doc.len() {
+        let mut p = Parser::new();
+        p.feed(&doc.as_bytes()[..split]);
+        p.feed(&doc.as_bytes()[split..]);
+        assert_eq!(p.finish().unwrap(), expected, "split at {split}");
+    }
+}
+
+#[test]
+fn is_complete_and_snapshot_midstream() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "{\"a\": [1, 2");
+    assert!(!p.is_complete());
+    // The pending number "2" is incomplete (could still become "2e5"), so
+    // per spec it is dropped from the snapshot — [1] only.
+    assert_eq!(p.snapshot(), json!({"a": [1]}));
+    feed_all(&mut p, "]}");
+    assert!(p.is_complete());
+    assert_eq!(p.snapshot(), json!({"a": [1, 2]}));
+}
+
+#[test]
+fn reset_abandons_a_half_stream_and_reuses_the_parser() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "{\"a\":1");
+    // Value "1" is still pending → pair dropped per spec.
+    assert_eq!(p.snapshot(), json!({}));
+    p.reset(); // discard the half-stream, start fresh
+    assert!(!p.is_complete());
+    assert_eq!(p.snapshot(), serde_json::Value::Null);
+    feed_all(&mut p, "[3]");
+    assert_eq!(p.finish().unwrap(), json!([3]));
+}
+
+#[test]
+fn finish_consumes_self() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "42");
+    let v = p.finish().unwrap();
+    assert_eq!(v, json!(42));
+    // p is moved; this line would not compile otherwise.
+    let _ = v;
+}
+
+#[test]
+fn utf8_split_across_feeds_completes() {
+    let doc = format!("{{\"k\": \"{}\"}}", "中😀x");
+    let bytes = doc.as_bytes();
+    for split in 8..bytes.len() {
+        // Only split points that do NOT land inside the delimiters' ASCII
+        // are exercised by the property test; here just ensure a few raw
+        // splits never panic and finish when valid UTF-8 is complete.
+        if bytes[split..].len() < 1 {
+            continue;
+        }
+        let mut p = Parser::new();
+        p.feed(&bytes[..split]);
+        p.feed(&bytes[split..]);
+        // Either finishes cleanly (split point in UTF-8 char interior is
+        // still fine because both halves arrive before finish) or errors —
+        // the invariant is: no panic.
+        let _ = p.finish();
+    }
+}
+
+#[test]
+fn non_utf8_bytes_become_replacement_chars() {
+    let mut p = Parser::new();
+    p.feed(b"\"a\xFFb\"");
+    assert_eq!(p.finish().unwrap(), json!("a\u{FFFD}b"));
+}

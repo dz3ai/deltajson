@@ -18,7 +18,9 @@
 pub mod buffer;
 pub mod error;
 pub mod events;
+pub mod parser;
 pub mod snapshot;
 pub mod state;
 
 pub use error::FinishError;
+pub use parser::Parser;
