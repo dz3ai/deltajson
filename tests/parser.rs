@@ -114,6 +114,32 @@ fn finish_consumes_self() {
 }
 
 #[test]
+fn truncated_scalars_report_unexpected_end_not_syntax() {
+    // All four truncation classes are "stream ended early", not syntax
+    // errors: string, number, literal, container.
+    use deltajson::FinishError::*;
+    for doc in [
+        "{\"a\":\"xy",
+        "{\"a\":1.",
+        "{\"a\":tru",
+        "{\"a\":[1",
+        "{\"a\":1,\"b\":12e",
+    ] {
+        let mut p = Parser::new();
+        feed_all(&mut p, doc);
+        assert_eq!(p.finish(), Err(UnexpectedEnd), "doc: {doc}");
+    }
+}
+
+#[test]
+fn terminated_invalid_number_still_is_invalid_syntax() {
+    // A number broken by a real terminator (not EOF) is a syntax error.
+    let mut p = Parser::new();
+    feed_all(&mut p, "[12e,1]");
+    assert!(matches!(p.finish(), Err(FinishError::InvalidSyntax(_))));
+}
+
+#[test]
 fn utf8_split_across_feeds_completes() {
     let doc = format!("{{\"k\": \"{}\"}}", "中😀x");
     let bytes = doc.as_bytes();

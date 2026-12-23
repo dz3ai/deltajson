@@ -123,25 +123,47 @@ enum Mode {
 #[derive(Debug)]
 pub(crate) struct Machine {
     mode: Mode,
-    events: Vec<Event>,
     stack: Vec<Frame>,
     truncated: Option<Reason>,
     done: bool,
     max_depth: usize,
     /// Completed top-level value (kept for snapshot after done).
     top: Option<Value>,
+    /// v0.1's facade reads frames, not events — collecting them for a
+    /// long-lived parser would grow memory with stream content. Tests and
+    /// the v0.2 event API enable collection explicitly.
+    collect_events: bool,
+    events: Vec<Event>,
 }
 
 impl Machine {
     pub(crate) fn new(max_depth: usize) -> Self {
         Self {
             mode: Mode::Top,
-            events: Vec::new(),
             stack: Vec::new(),
             truncated: None,
             done: false,
             max_depth,
             top: None,
+            collect_events: false,
+            events: Vec::new(),
+        }
+    }
+
+    /// Like [`Self::new`], but collects the `Event` stream (tests, and the
+    /// v0.2 public event API).
+    #[cfg(test)]
+    pub(crate) fn with_events(max_depth: usize) -> Self {
+        let mut m = Self::new(max_depth);
+        m.collect_events = true;
+        m
+    }
+
+    /// Emit an event if collection is on. This is what keeps a long-lived
+    /// `Parser` memory-flat in v0.1: nothing accumulates per chunk.
+    fn emit(&mut self, e: Event) {
+        if self.collect_events {
+            self.events.push(e);
         }
     }
 
@@ -182,12 +204,15 @@ impl Machine {
             unreachable!("guarded above")
         };
         if !valid_number_shape(&raw) {
-            self.poison(SYNTAX);
+            // The stream simply ended mid-number (e.g. "1." at EOF): that
+            // is truncation, reported by finish as UnexpectedEnd — same as
+            // an unclosed string or a partial literal. (A number broken by
+            // a real terminator inside feed_str stays a syntax error.)
             return;
         }
         match Value::from_str_checked(&raw) {
             Some(v) => {
-                self.events.push(Event::NumberDone(raw));
+                self.emit(Event::NumberDone(raw));
                 self.attach(v);
             }
             None => self.poison(SYNTAX),
@@ -230,7 +255,7 @@ impl Machine {
     /// discarded) and emits one `Truncated("depth")` event.
     fn open(&mut self, obj: bool) {
         if self.stack.len() >= self.max_depth {
-            self.events.push(Event::Truncated(DEPTH.to_string()));
+            self.emit(Event::Truncated(DEPTH.to_string()));
             self.poison(DEPTH);
             return;
         }
@@ -242,7 +267,7 @@ impl Machine {
         } else {
             Frame::Arr { items: Vec::new() }
         });
-        self.events.push(if obj {
+        self.emit(if obj {
             Event::ObjectStart
         } else {
             Event::ArrayStart
@@ -259,7 +284,7 @@ impl Machine {
         let frame = self.stack.pop().expect("close only with open frame");
         match frame {
             Frame::Obj { pairs, .. } => {
-                self.events.push(Event::ObjectEnd);
+                self.emit(Event::ObjectEnd);
                 let mut map = serde_json::Map::new();
                 for (k, v) in pairs {
                     map.insert(k, v);
@@ -267,7 +292,7 @@ impl Machine {
                 self.attach(Value::Object(map));
             }
             Frame::Arr { items } => {
-                self.events.push(Event::ArrayEnd);
+                self.emit(Event::ArrayEnd);
                 self.attach(Value::Array(items));
             }
         }
@@ -349,7 +374,7 @@ impl Machine {
                     if c == rest.chars().next().unwrap() {
                         it.next();
                         if rest.len() == 1 {
-                            self.events.push(kind.event());
+                            self.emit(kind.event());
                             let v = kind.value();
                             self.attach(v);
                         } else {
@@ -376,7 +401,7 @@ impl Machine {
                         }
                         match Value::from_str_checked(&raw) {
                             Some(v) => {
-                                self.events.push(Event::NumberDone(raw));
+                                self.emit(Event::NumberDone(raw));
                                 let was_top = self.stack.is_empty();
                                 self.attach(v);
                                 if was_top {
@@ -404,7 +429,7 @@ impl Machine {
                                     self.poison(SYNTAX);
                                     continue;
                                 }
-                                self.events.push(Event::ObjectKey(acc.clone()));
+                                self.emit(Event::ObjectKey(acc.clone()));
                                 if let Some(Frame::Obj { open_key, .. }) = self.stack.last_mut() {
                                     *open_key = Some(acc);
                                 }
@@ -420,9 +445,9 @@ impl Machine {
                                 // content is lost when the string closes
                                 // mid-feed.
                                 if !pending.is_empty() {
-                                    self.events.push(Event::StringChunk(pending));
+                                    self.emit(Event::StringChunk(pending));
                                 }
-                                self.events.push(Event::StringDone(acc.clone()));
+                                self.emit(Event::StringDone(acc.clone()));
                                 let v = Value::String(acc);
                                 self.attach(v);
                             }
@@ -663,7 +688,7 @@ impl Machine {
         {
             if !pending.is_empty() && *role == Role::Value {
                 let chunk = Event::StringChunk(std::mem::take(pending));
-                self.events.push(chunk);
+                self.emit(chunk);
             }
         }
     }
@@ -768,6 +793,10 @@ impl FromStrChecked for Value {
 mod tests {
     use super::{Event, Machine};
 
+    fn machine() -> Machine {
+        Machine::with_events(512)
+    }
+
     fn feed_all(m: &mut Machine, chunks: &[&str]) {
         for c in chunks {
             m.feed_str(c);
@@ -777,7 +806,7 @@ mod tests {
     #[test]
     fn null_splits_at_every_position() {
         for split in 0..=4 {
-            let mut m = Machine::new(512);
+            let mut m = machine();
             let (a, b) = ("null".split_at(split));
             feed_all(&mut m, &[a, b]);
             m.flush();
@@ -789,12 +818,12 @@ mod tests {
 
     #[test]
     fn true_and_false_literals() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["tru", "e"]);
         m.flush();
         assert_eq!(m.take_events(), vec![Event::BoolDone(true)]);
 
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["fal", "s", "e"]);
         m.flush();
         assert_eq!(m.take_events(), vec![Event::BoolDone(false)]);
@@ -802,7 +831,7 @@ mod tests {
 
     #[test]
     fn integer_number() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["123"]);
         assert!(
             m.take_events().is_empty(),
@@ -815,7 +844,7 @@ mod tests {
 
     #[test]
     fn number_across_chunks() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["12", "e", "-5"]);
         assert!(m.take_events().is_empty(), "nothing emitted mid-number");
         m.flush();
@@ -827,7 +856,7 @@ mod tests {
 
     #[test]
     fn number_continues_across_feeds() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["123"]);
         feed_all(&mut m, &["4"]);
         m.flush();
@@ -836,7 +865,7 @@ mod tests {
 
     #[test]
     fn number_terminated_by_whitespace() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["123 "]);
         assert_eq!(m.take_events(), vec![Event::NumberDone("123".to_string())]);
         assert!(m.is_top_done());
@@ -844,7 +873,7 @@ mod tests {
 
     #[test]
     fn plain_string_split_across_feeds() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"a", "b\""]);
         assert_eq!(
             m.take_events(),
@@ -859,7 +888,7 @@ mod tests {
 
     #[test]
     fn escape_inside_string_decoded_in_chunk() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"a\\nb\""]);
         assert_eq!(
             m.take_events(),
@@ -872,7 +901,7 @@ mod tests {
 
     #[test]
     fn whitespace_only_is_incomplete_not_error() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["  \t\n"]);
         m.flush();
         assert!(m.take_events().is_empty());
@@ -882,7 +911,7 @@ mod tests {
 
     #[test]
     fn second_top_level_value_records_multiple() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["true"]);
         m.flush();
         assert_eq!(m.take_events(), vec![Event::BoolDone(true)]);
@@ -892,7 +921,7 @@ mod tests {
 
     #[test]
     fn garbage_after_top_level_records_multiple() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["true"]);
         m.flush();
         feed_all(&mut m, &[" "]);
@@ -901,7 +930,7 @@ mod tests {
         // Non-value-start garbage after the top value is "trailing";
         // only content that could start another document is "multiple".
         assert_eq!(m.truncated(), Some("trailing"));
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["true"]);
         m.flush();
         feed_all(&mut m, &["[1]"]);
@@ -910,7 +939,7 @@ mod tests {
 
     #[test]
     fn literal_mismatch_poisons_syntax() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["nul", "x"]);
         m.flush();
         assert_eq!(m.truncated(), Some("syntax"));
@@ -926,6 +955,10 @@ mod tests {
 mod containers {
     use super::{Event, Machine};
 
+    fn machine() -> Machine {
+        Machine::with_events(512)
+    }
+
     fn feed_all(m: &mut Machine, chunks: &[&str]) {
         for c in chunks {
             m.feed_str(c);
@@ -934,7 +967,7 @@ mod containers {
 
     #[test]
     fn nested_array_events() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["[1,", "[2,", "3]]"]);
         m.flush();
         assert_eq!(
@@ -955,7 +988,7 @@ mod containers {
 
     #[test]
     fn nested_object_events() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["{", "\"a\":{\"b\"", ":1}}"]);
         m.flush();
         assert_eq!(
@@ -975,7 +1008,7 @@ mod containers {
 
     #[test]
     fn whitespace_between_tokens() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["{ \"a\" : 1 , \"b\" : 2 }"]);
         assert_eq!(
             m.take_events(),
@@ -992,7 +1025,7 @@ mod containers {
 
     #[test]
     fn object_key_across_chunks() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["{\"na", "me\": 1}"]);
         assert_eq!(
             m.take_events(),
@@ -1007,12 +1040,12 @@ mod containers {
 
     #[test]
     fn empty_containers() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["[]"]);
         assert_eq!(m.take_events(), vec![Event::ArrayStart, Event::ArrayEnd]);
         assert!(m.is_top_done());
 
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["{}"]);
         assert_eq!(m.take_events(), vec![Event::ObjectStart, Event::ObjectEnd]);
         assert!(m.is_top_done());
@@ -1021,7 +1054,7 @@ mod containers {
     #[test]
     fn depth_512_passes() {
         let deep = format!("{}1{}", "[".repeat(512), "]".repeat(512));
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &[&deep]);
         m.flush();
         assert_eq!(m.truncated(), None);
@@ -1031,7 +1064,7 @@ mod containers {
     #[test]
     fn depth_513_truncates_at_depth() {
         let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &[&over]);
         assert_eq!(m.truncated(), Some("depth"));
         let n = m.take_events().len();
@@ -1044,7 +1077,7 @@ mod containers {
 
     #[test]
     fn trailing_comma_is_syntax() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["[1,]"]);
         m.flush();
         assert_eq!(m.truncated(), Some("syntax"));
@@ -1052,7 +1085,7 @@ mod containers {
 
     #[test]
     fn frames_are_exposed_for_snapshot() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["{\"a\": [1,"]);
         assert!(
             m.snapshot_frames().len() >= 1,
@@ -1064,6 +1097,10 @@ mod containers {
 #[cfg(test)]
 mod escapes {
     use super::{Event, Machine};
+
+    fn machine() -> Machine {
+        Machine::with_events(512)
+    }
 
     fn feed_all(m: &mut Machine, chunks: &[&str]) {
         for c in chunks {
@@ -1083,7 +1120,7 @@ mod escapes {
 
     #[test]
     fn escape_split_after_backslash() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"a\\", "nb\""]);
         assert_eq!(done(&mut m), "a\nb");
         assert!(m.is_top_done());
@@ -1091,7 +1128,7 @@ mod escapes {
 
     #[test]
     fn unicode_escape_split_inside_hex() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"\\u4", "e2d\""]);
         assert_eq!(done(&mut m), "中");
         assert!(m.is_top_done());
@@ -1099,28 +1136,28 @@ mod escapes {
 
     #[test]
     fn surrogate_pair_across_chunks() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"\\uD83D", "\\uDE00\""]);
         assert_eq!(done(&mut m), "😀");
     }
 
     #[test]
     fn lone_high_surrogate_becomes_replacement_char() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"\\uD800x\""]);
         assert_eq!(done(&mut m), "\u{FFFD}x");
     }
 
     #[test]
     fn lone_low_surrogate_becomes_replacement_char() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"\\uDE00\""]);
         assert_eq!(done(&mut m), "\u{FFFD}");
     }
 
     #[test]
     fn invalid_escape_letter_poisons() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"a\\q\""]);
         m.flush();
         assert_eq!(m.truncated(), Some("syntax"));
@@ -1130,7 +1167,7 @@ mod escapes {
     fn truncated_unicode_escape_drops_tail() {
         // Stream ends mid-\uXXXX: the escape never completes. finish() will
         // report UnexpectedEnd; the buffered partial must not panic.
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"abc\\u0"]);
         m.flush();
         assert!(!m.is_top_done());
@@ -1139,7 +1176,7 @@ mod escapes {
 
     #[test]
     fn truncated_escape_backslash_drops_tail() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"abc\\"]);
         m.flush();
         assert!(!m.is_top_done());
@@ -1148,7 +1185,7 @@ mod escapes {
 
     #[test]
     fn string_value_chunk_content_is_decoded() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         feed_all(&mut m, &["\"\\u4e2d文\""]);
         let events = m.take_events();
         assert_eq!(
@@ -1165,9 +1202,13 @@ mod escapes {
 mod control_chars {
     use super::Machine;
 
+    fn machine() -> Machine {
+        Machine::with_events(512)
+    }
+
     #[test]
     fn raw_control_char_in_string_poisons() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         m.feed_str("\"a\nb\""); // raw newline, not \n
         m.flush();
         assert_eq!(m.truncated(), Some("syntax"));
@@ -1175,7 +1216,7 @@ mod control_chars {
 
     #[test]
     fn escaped_newline_is_fine() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         m.feed_str("\"a\\nb\"");
         m.flush();
         assert_eq!(m.truncated(), None);
@@ -1184,9 +1225,26 @@ mod control_chars {
 
     #[test]
     fn del_char_0x7f_is_accepted() {
-        let mut m = Machine::new(512);
+        let mut m = machine();
         m.feed_str("\"a\u{7F}b\"");
         m.flush();
         assert_eq!(m.truncated(), None);
+    }
+}
+
+#[cfg(test)]
+mod events_memory {
+    use super::Machine;
+
+    #[test]
+    fn facade_machines_do_not_accumulate_events() {
+        let mut m = Machine::new(512);
+        for _ in 0..1000 {
+            m.feed_str("{\"k\": \"some long value \"");
+        }
+        assert!(
+            m.take_events().is_empty(),
+            "v0.1 facade must not accumulate events (memory grows with stream)"
+        );
     }
 }
