@@ -5,8 +5,10 @@ edition = "2021"
 rust-version = "1.75"
 license = "MIT OR Apache-2.0"
 description = "The streaming JSON parser for LLM tool calls - never fails"
-# repository = "https://github.com/<user>/deltajson"  # set in Task 11
-# keywords / categories filled in Task 11
+keywords = ["json", "llm", "streaming", "parser", "repair"]
+categories = ["parsing", "parser-implementations"]
+# TODO(user): set the GitHub URL once the repo is pushed, then uncomment.
+# repository = "https://github.com/<user>/deltajson"
 
 [dependencies]
 serde_json = "1"
@@ -15,6 +17,7 @@ serde_json = "1"
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
 criterion = "0.5"
+tokio = { version = "1", features = ["full"] }
 
 [[bench]]
 name = "throughput"
