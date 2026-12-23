@@ -443,6 +443,12 @@ impl Machine {
                         if hi.take().is_some() {
                             acc.push('\u{FFFD}');
                         }
+                        // Raw control characters < 0x20 are invalid inside
+                        // JSON strings (RFC 8259); strict like serde_json.
+                        if (c as u32) < 0x20 {
+                            self.poison(SYNTAX);
+                            continue;
+                        }
                         acc.push(c);
                         pending.push(c);
                         it.next();
@@ -1152,5 +1158,35 @@ mod escapes {
                 Event::StringDone("中文".to_string()),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod control_chars {
+    use super::Machine;
+
+    #[test]
+    fn raw_control_char_in_string_poisons() {
+        let mut m = Machine::new(512);
+        m.feed_str("\"a\nb\""); // raw newline, not \n
+        m.flush();
+        assert_eq!(m.truncated(), Some("syntax"));
+    }
+
+    #[test]
+    fn escaped_newline_is_fine() {
+        let mut m = Machine::new(512);
+        m.feed_str("\"a\\nb\"");
+        m.flush();
+        assert_eq!(m.truncated(), None);
+        assert!(m.is_top_done());
+    }
+
+    #[test]
+    fn del_char_0x7f_is_accepted() {
+        let mut m = Machine::new(512);
+        m.feed_str("\"a\u{7F}b\"");
+        m.flush();
+        assert_eq!(m.truncated(), None);
     }
 }
