@@ -84,17 +84,20 @@ enum Mode {
     Literal { kind: LitKind, rest: &'static str },
     /// Accumulating number text; emitted on terminator or flush.
     Number(String),
-    /// Inside a string (value or key role).
+    /// Inside a string (value or key role). `hi` holds an unpaired high
+    /// surrogate waiting for its low half.
     Str {
         acc: String,
         pending: String,
         role: Role,
+        hi: Option<u16>,
     },
     /// Just saw a backslash inside a string.
     Esc {
         acc: String,
         pending: String,
         role: Role,
+        hi: Option<u16>,
     },
     /// Collecting 4 hex digits of a `\uXXXX` escape.
     Uni {
@@ -102,6 +105,7 @@ enum Mode {
         acc: String,
         pending: String,
         role: Role,
+        hi: Option<u16>,
     },
     /// In an object: expecting a key string or the closing `}`.
     ExpectKey { allow_close: bool },
@@ -304,6 +308,7 @@ impl Machine {
                             acc: String::new(),
                             pending: String::new(),
                             role: Role::Value,
+                            hi: None,
                         };
                     }
                     '{' => {
@@ -373,6 +378,7 @@ impl Machine {
                     mut acc,
                     mut pending,
                     role,
+                    mut hi,
                 } => match c {
                     '"' => {
                         it.next();
@@ -391,12 +397,16 @@ impl Machine {
                                 self.mode = Mode::ExpectColon;
                             }
                             Role::Value => {
+                                // An unpaired high surrogate at close
+                                // becomes U+FFFD.
+                                if hi.take().is_some() {
+                                    acc.push('\u{FFFD}');
+                                }
                                 // Flush the trailing chunk before Done so no
                                 // content is lost when the string closes
                                 // mid-feed.
                                 if !pending.is_empty() {
-                                    let chunk = Event::StringChunk(pending);
-                                    self.events.push(chunk);
+                                    self.events.push(Event::StringChunk(pending));
                                 }
                                 self.events.push(Event::StringDone(acc.clone()));
                                 let v = Value::String(acc);
@@ -406,19 +416,35 @@ impl Machine {
                     }
                     '\\' => {
                         it.next();
-                        self.mode = Mode::Esc { acc, pending, role };
+                        self.mode = Mode::Esc {
+                            acc,
+                            pending,
+                            role,
+                            hi,
+                        };
                     }
                     _ => {
+                        // A plain char right after an unpaired high
+                        // surrogate means the pair never completed.
+                        if hi.take().is_some() {
+                            acc.push('\u{FFFD}');
+                        }
                         acc.push(c);
                         pending.push(c);
                         it.next();
-                        self.mode = Mode::Str { acc, pending, role };
+                        self.mode = Mode::Str {
+                            acc,
+                            pending,
+                            role,
+                            hi,
+                        };
                     }
                 },
                 Mode::Esc {
                     mut acc,
                     mut pending,
                     role,
+                    mut hi,
                 } => {
                     it.next();
                     let decoded = match c {
@@ -436,6 +462,7 @@ impl Machine {
                                 acc,
                                 pending,
                                 role,
+                                hi,
                             };
                             continue;
                         }
@@ -444,31 +471,47 @@ impl Machine {
                             continue;
                         }
                     };
+                    // A simple escape after an unpaired high surrogate
+                    // means the pair never completed.
+                    let unpaired = hi.take().is_some();
+                    if unpaired {
+                        acc.push('\u{FFFD}');
+                    }
                     acc.push(decoded);
                     pending.push(decoded);
-                    self.mode = Mode::Str { acc, pending, role };
+                    self.mode = Mode::Str {
+                        acc,
+                        pending,
+                        role,
+                        hi,
+                    };
                 }
                 Mode::Uni {
                     mut hex,
                     mut acc,
                     mut pending,
                     role,
+                    mut hi,
                 } => {
                     if c.is_ascii_hexdigit() {
                         hex.push(c);
                         it.next();
                         if hex.len() == 4 {
                             let code = u32::from_str_radix(&hex, 16).expect("4 hex digits");
-                            let ch = char::from_u32(code).unwrap_or('\u{FFFD}');
-                            acc.push(ch);
-                            pending.push(ch);
-                            self.mode = Mode::Str { acc, pending, role };
+                            push_utf16(&mut acc, &mut pending, &mut hi, code);
+                            self.mode = Mode::Str {
+                                acc,
+                                pending,
+                                role,
+                                hi,
+                            };
                         } else {
                             self.mode = Mode::Uni {
                                 hex,
                                 acc,
                                 pending,
                                 role,
+                                hi,
                             };
                         }
                     } else {
@@ -486,6 +529,7 @@ impl Machine {
                             acc: String::new(),
                             pending: String::new(),
                             role: Role::Key,
+                            hi: None,
                         };
                     }
                     '}' if allow_close => {
@@ -507,6 +551,7 @@ impl Machine {
                             acc: String::new(),
                             pending: String::new(),
                             role: Role::Value,
+                            hi: None,
                         };
                     }
                     'n' => {
@@ -600,6 +645,45 @@ impl Machine {
                 let chunk = Event::StringChunk(std::mem::take(pending));
                 self.events.push(chunk);
             }
+        }
+    }
+}
+
+/// Decode one `\uXXXX` code unit into the string state, pairing
+/// high+low surrogates and turning unpaired/lone ones into `U+FFFD`
+/// (WHATWG decoder semantics).
+fn push_utf16(acc: &mut String, pending: &mut String, hi: &mut Option<u16>, code: u32) {
+    match code {
+        // High surrogate: hold it; a previously held one is unpaired.
+        0xD800..=0xDBFF => {
+            if hi.take().is_some() {
+                acc.push('\u{FFFD}');
+                pending.push('\u{FFFD}');
+            }
+            *hi = Some(code as u16);
+        }
+        // Low surrogate: pair with a held high, else lone → U+FFFD.
+        0xDC00..=0xDFFF => match hi.take() {
+            Some(high) => {
+                let combined = 0x10000 + ((u32::from(high) - 0xD800) << 10) + (code - 0xDC00);
+                let ch = char::from_u32(combined).expect("valid surrogate pair");
+                acc.push(ch);
+                pending.push(ch);
+            }
+            None => {
+                acc.push('\u{FFFD}');
+                pending.push('\u{FFFD}');
+            }
+        },
+        // Regular char: an unpaired held high becomes U+FFFD first.
+        _ => {
+            if hi.take().is_some() {
+                acc.push('\u{FFFD}');
+                pending.push('\u{FFFD}');
+            }
+            let ch = char::from_u32(code).expect("non-surrogate BMP char");
+            acc.push(ch);
+            pending.push(ch);
         }
     }
 }
@@ -946,6 +1030,106 @@ mod containers {
         assert!(
             m.snapshot_frames().len() >= 1,
             "open containers on the stack"
+        );
+    }
+}
+
+#[cfg(test)]
+mod escapes {
+    use super::{Event, Machine};
+
+    fn feed_all(m: &mut Machine, chunks: &[&str]) {
+        for c in chunks {
+            m.feed_str(c);
+        }
+    }
+
+    fn done(m: &mut Machine) -> String {
+        let mut value = String::new();
+        for e in m.take_events() {
+            if let Event::StringDone(s) = e {
+                value = s;
+            }
+        }
+        value
+    }
+
+    #[test]
+    fn escape_split_after_backslash() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"a\\", "nb\""]);
+        assert_eq!(done(&mut m), "a\nb");
+        assert!(m.is_top_done());
+    }
+
+    #[test]
+    fn unicode_escape_split_inside_hex() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"\\u4", "e2d\""]);
+        assert_eq!(done(&mut m), "中");
+        assert!(m.is_top_done());
+    }
+
+    #[test]
+    fn surrogate_pair_across_chunks() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"\\uD83D", "\\uDE00\""]);
+        assert_eq!(done(&mut m), "😀");
+    }
+
+    #[test]
+    fn lone_high_surrogate_becomes_replacement_char() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"\\uD800x\""]);
+        assert_eq!(done(&mut m), "\u{FFFD}x");
+    }
+
+    #[test]
+    fn lone_low_surrogate_becomes_replacement_char() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"\\uDE00\""]);
+        assert_eq!(done(&mut m), "\u{FFFD}");
+    }
+
+    #[test]
+    fn invalid_escape_letter_poisons() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"a\\q\""]);
+        m.flush();
+        assert_eq!(m.truncated(), Some("syntax"));
+    }
+
+    #[test]
+    fn truncated_unicode_escape_drops_tail() {
+        // Stream ends mid-\uXXXX: the escape never completes. finish() will
+        // report UnexpectedEnd; the buffered partial must not panic.
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"abc\\u0"]);
+        m.flush();
+        assert!(!m.is_top_done());
+        assert_eq!(m.truncated(), None);
+    }
+
+    #[test]
+    fn truncated_escape_backslash_drops_tail() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"abc\\"]);
+        m.flush();
+        assert!(!m.is_top_done());
+        assert_eq!(m.truncated(), None);
+    }
+
+    #[test]
+    fn string_value_chunk_content_is_decoded() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["\"\\u4e2d文\""]);
+        let events = m.take_events();
+        assert_eq!(
+            events,
+            vec![
+                Event::StringChunk("中文".to_string()),
+                Event::StringDone("中文".to_string()),
+            ]
         );
     }
 }
