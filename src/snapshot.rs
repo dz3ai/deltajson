@@ -7,6 +7,9 @@
 //!   or key without value) is dropped entirely — no placeholder values.
 //! - Duplicate keys: last wins (serde_json `Map` insert semantics).
 //! - Nothing here can panic: any prefix has a defined snapshot.
+//!
+//! Consumed by `Parser` (Task 7); dead until then.
+#![allow(dead_code)]
 
 use crate::state::{Frame, Machine};
 use serde_json::Value;
@@ -130,14 +133,19 @@ mod tests {
         let v = snapshot(&m);
         let mut depth = 0;
         let mut cur = &v;
-        while let serde_json::Value::Array(a) = cur {
-            depth += 1;
-            cur = &a[0];
+        loop {
+            match cur {
+                serde_json::Value::Array(a) if !a.is_empty() => {
+                    depth += 1;
+                    cur = &a[0];
+                }
+                _ => break,
+            }
         }
-        assert_eq!(depth, 512);
-        // The center "1" arrived after the depth cap hit — it is part of
-        // the discarded beyond-cap content (ruling #4), so the innermost
-        // array is empty.
+        // 512 open frames, each empty → 511 nested single-item arrays with
+        // an empty array at the center: the "1" arrived after the cap and
+        // was discarded (ruling #4).
+        assert_eq!(depth, 511);
         assert_eq!(cur, &json!([]));
     }
 
