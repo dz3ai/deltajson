@@ -130,6 +130,8 @@ pub(crate) struct Machine {
     truncated: Option<Reason>,
     done: bool,
     max_depth: usize,
+    /// Completed top-level value (kept for snapshot after done).
+    top: Option<Value>,
 }
 
 impl Machine {
@@ -141,6 +143,7 @@ impl Machine {
             truncated: None,
             done: false,
             max_depth,
+            top: None,
         }
     }
 
@@ -162,6 +165,11 @@ impl Machine {
     /// Open containers, innermost last (for snapshot reconstruction).
     pub(crate) fn snapshot_frames(&self) -> &[Frame] {
         &self.stack
+    }
+
+    /// The completed top-level value, if the stream finished cleanly.
+    pub(crate) fn top_value(&self) -> Option<&Value> {
+        self.top.as_ref()
     }
 
     /// Terminate any pending scalar at end-of-stream (called by finish).
@@ -197,6 +205,7 @@ impl Machine {
     fn attach(&mut self, v: Value) {
         match self.stack.last_mut() {
             None => {
+                self.top = Some(v);
                 self.done = true;
                 self.mode = Mode::TopDone;
             }
