@@ -13,6 +13,8 @@ pub(crate) struct Buffer {
     bytes: Vec<u8>,
 }
 
+// Wired into Machine in the next task; dead until then.
+#[allow(dead_code)]
 impl Buffer {
     pub(crate) fn new() -> Self {
         Self { bytes: Vec::new() }
