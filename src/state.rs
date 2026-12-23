@@ -4,17 +4,23 @@
 #![allow(dead_code)]
 
 use crate::events::Event;
+use serde_json::Value;
 
 /// Why the stream stopped being parsed normally.
 ///
 /// `"multiple"` = second top-level value, `"syntax"` = structural error
-/// (poisoned stream), `"depth"` = nesting depth cap hit (Task 4+).
+/// (poisoned stream), `"depth"` = nesting depth cap hit.
 type Reason = &'static str;
 
 const MULTIPLE: Reason = "multiple";
 const SYNTAX: Reason = "syntax";
+const DEPTH: Reason = "depth";
 
-#[derive(Debug, Clone, Copy)]
+fn is_ws(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r')
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LitKind {
     Null,
     True,
@@ -37,6 +43,35 @@ impl LitKind {
             LitKind::False => Event::BoolDone(false),
         }
     }
+
+    fn value(self) -> Value {
+        match self {
+            LitKind::Null => Value::Null,
+            LitKind::True => Value::Bool(true),
+            LitKind::False => Value::Bool(false),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// String is a JSON value (or array element / object value).
+    Value,
+    /// String is an object key.
+    Key,
+}
+
+/// An open container on the nesting stack, accumulating content for
+/// snapshot reconstruction.
+#[derive(Debug)]
+pub(crate) enum Frame {
+    Obj {
+        pairs: Vec<(String, Value)>,
+        open_key: Option<String>,
+    },
+    Arr {
+        items: Vec<Value>,
+    },
 }
 
 #[derive(Debug)]
@@ -49,18 +84,36 @@ enum Mode {
     Literal { kind: LitKind, rest: &'static str },
     /// Accumulating number text; emitted on terminator or flush.
     Number(String),
-    /// Inside a string: `acc` = decoded so far, `pending` = chunk not yet
-    /// emitted (flushed once per feed).
-    StringVal { acc: String, pending: String },
+    /// Inside a string (value or key role).
+    Str {
+        acc: String,
+        pending: String,
+        role: Role,
+    },
     /// Just saw a backslash inside a string.
-    Escape { acc: String, pending: String },
+    Esc {
+        acc: String,
+        pending: String,
+        role: Role,
+    },
     /// Collecting 4 hex digits of a `\uXXXX` escape.
-    UnicodeEscape {
+    Uni {
         hex: String,
         acc: String,
         pending: String,
+        role: Role,
     },
-    /// Structural error or second top value: consume silently forever.
+    /// In an object: expecting a key string or the closing `}`.
+    ExpectKey { allow_close: bool },
+    /// After `[` or `,` in an array: a value or (only if `allow_close`,
+    /// i.e. no comma was just seen) the closing `]`.
+    ExpectValue { allow_close: bool },
+    /// In an object after a key: expecting `:`.
+    ExpectColon,
+    /// Inside a container after a completed item: expecting `,` or the
+    /// closer (`obj` selects which closer is legal).
+    AfterItem { obj: bool },
+    /// Structural error / second top value / depth skip: consume silently.
     Poisoned,
 }
 
@@ -69,9 +122,9 @@ enum Mode {
 pub(crate) struct Machine {
     mode: Mode,
     events: Vec<Event>,
+    stack: Vec<Frame>,
     truncated: Option<Reason>,
     done: bool,
-    #[allow(dead_code)] // enforced from Task 4 on
     max_depth: usize,
 }
 
@@ -80,6 +133,7 @@ impl Machine {
         Self {
             mode: Mode::Top,
             events: Vec::new(),
+            stack: Vec::new(),
             truncated: None,
             done: false,
             max_depth,
@@ -101,15 +155,29 @@ impl Machine {
         self.truncated
     }
 
+    /// Open containers, innermost last (for snapshot reconstruction).
+    pub(crate) fn snapshot_frames(&self) -> &[Frame] {
+        &self.stack
+    }
+
     /// Terminate any pending scalar at end-of-stream (called by finish).
     pub(crate) fn flush(&mut self) {
-        if let Mode::Number(raw) = std::mem::replace(&mut self.mode, Mode::TopDone) {
-            if valid_number_shape(&raw) {
+        if !matches!(self.mode, Mode::Number(_)) {
+            return;
+        }
+        let Mode::Number(raw) = std::mem::replace(&mut self.mode, Mode::Poisoned) else {
+            unreachable!("guarded above")
+        };
+        if !valid_number_shape(&raw) {
+            self.poison(SYNTAX);
+            return;
+        }
+        match Value::from_str_checked(&raw) {
+            Some(v) => {
                 self.events.push(Event::NumberDone(raw));
-                self.done = true;
-            } else {
-                self.poison(SYNTAX);
+                self.attach(v);
             }
+            None => self.poison(SYNTAX),
         }
     }
 
@@ -118,6 +186,77 @@ impl Machine {
             self.truncated = Some(reason);
         }
         self.mode = Mode::Poisoned;
+    }
+
+    /// Route a completed value into the innermost open container (or mark
+    /// the stream done at the top level) and enter the follow-up mode.
+    fn attach(&mut self, v: Value) {
+        match self.stack.last_mut() {
+            None => {
+                self.done = true;
+                self.mode = Mode::TopDone;
+            }
+            Some(Frame::Arr { items }) => {
+                items.push(v);
+                self.mode = Mode::AfterItem { obj: false };
+            }
+            Some(Frame::Obj { pairs, open_key }) => match open_key.take() {
+                Some(key) => {
+                    pairs.push((key, v));
+                    self.mode = Mode::AfterItem { obj: true };
+                }
+                // A bare value inside an object (no key): structural error.
+                None => self.poison(SYNTAX),
+            },
+        }
+    }
+
+    /// Open a container, enforcing the depth cap. Depth overflow poisons
+    /// the stream with reason `"depth"` (everything after is consumed and
+    /// discarded) and emits one `Truncated("depth")` event.
+    fn open(&mut self, obj: bool) {
+        if self.stack.len() >= self.max_depth {
+            self.events.push(Event::Truncated(DEPTH.to_string()));
+            self.poison(DEPTH);
+            return;
+        }
+        self.stack.push(if obj {
+            Frame::Obj {
+                pairs: Vec::new(),
+                open_key: None,
+            }
+        } else {
+            Frame::Arr { items: Vec::new() }
+        });
+        self.events.push(if obj {
+            Event::ObjectStart
+        } else {
+            Event::ArrayStart
+        });
+        self.mode = if obj {
+            Mode::ExpectKey { allow_close: true }
+        } else {
+            Mode::ExpectValue { allow_close: true }
+        };
+    }
+
+    /// Close the innermost container and attach it as a value.
+    fn close(&mut self) {
+        let frame = self.stack.pop().expect("close only with open frame");
+        match frame {
+            Frame::Obj { pairs, .. } => {
+                self.events.push(Event::ObjectEnd);
+                let mut map = serde_json::Map::new();
+                for (k, v) in pairs {
+                    map.insert(k, v);
+                }
+                self.attach(Value::Object(map));
+            }
+            Frame::Arr { items } => {
+                self.events.push(Event::ArrayEnd);
+                self.attach(Value::Array(items));
+            }
+        }
     }
 
     pub(crate) fn feed_str(&mut self, s: &str) {
@@ -130,7 +269,7 @@ impl Machine {
             match mode {
                 Mode::Poisoned => break,
                 Mode::Top => match c {
-                    ' ' | '\t' | '\n' | '\r' => {
+                    c if is_ws(c) => {
                         it.next();
                         self.mode = Mode::Top;
                     }
@@ -161,19 +300,26 @@ impl Machine {
                     }
                     '"' => {
                         it.next();
-                        self.mode = Mode::StringVal {
+                        self.mode = Mode::Str {
                             acc: String::new(),
                             pending: String::new(),
+                            role: Role::Value,
                         };
                     }
-                    // Containers arrive in Task 4; until then they are
-                    // structural errors at the top level.
+                    '{' => {
+                        it.next();
+                        self.open(true);
+                    }
+                    '[' => {
+                        it.next();
+                        self.open(false);
+                    }
                     _ => {
                         self.poison(SYNTAX);
                     }
                 },
                 Mode::TopDone => {
-                    if matches!(c, ' ' | '\t' | '\n' | '\r') {
+                    if is_ws(c) {
                         it.next();
                         self.mode = Mode::TopDone;
                     } else {
@@ -185,8 +331,8 @@ impl Machine {
                         it.next();
                         if rest.len() == 1 {
                             self.events.push(kind.event());
-                            self.done = true;
-                            self.mode = Mode::TopDone;
+                            let v = kind.value();
+                            self.attach(v);
                         } else {
                             self.mode = Mode::Literal {
                                 kind,
@@ -204,58 +350,92 @@ impl Machine {
                         self.mode = Mode::Number(raw);
                     } else {
                         // Terminator: validate and emit, then reprocess the
-                        // same character in Top mode (do not advance).
-                        if valid_number_shape(&raw) {
-                            self.events.push(Event::NumberDone(raw));
-                            self.done = true;
-                            self.mode = Mode::Top;
-                        } else {
+                        // same character in the follow-up mode.
+                        if !valid_number_shape(&raw) {
                             self.poison(SYNTAX);
+                            continue;
+                        }
+                        match Value::from_str_checked(&raw) {
+                            Some(v) => {
+                                self.events.push(Event::NumberDone(raw));
+                                let was_top = self.stack.is_empty();
+                                self.attach(v);
+                                if was_top {
+                                    // attach set TopDone; reprocess `c` there.
+                                }
+                                // else: attach set AfterItem; reprocess `c`.
+                            }
+                            None => self.poison(SYNTAX),
                         }
                     }
                 }
-                Mode::StringVal { acc, pending } => match c {
+                Mode::Str {
+                    mut acc,
+                    mut pending,
+                    role,
+                } => match c {
                     '"' => {
                         it.next();
-                        if !pending.is_empty() {
-                            self.events.push(Event::StringChunk(pending));
+                        match role {
+                            Role::Key => {
+                                // Keys must sit directly in an object.
+                                let ok = matches!(self.stack.last(), Some(Frame::Obj { .. }));
+                                if !ok {
+                                    self.poison(SYNTAX);
+                                    continue;
+                                }
+                                self.events.push(Event::ObjectKey(acc.clone()));
+                                if let Some(Frame::Obj { open_key, .. }) = self.stack.last_mut() {
+                                    *open_key = Some(acc);
+                                }
+                                self.mode = Mode::ExpectColon;
+                            }
+                            Role::Value => {
+                                // Flush the trailing chunk before Done so no
+                                // content is lost when the string closes
+                                // mid-feed.
+                                if !pending.is_empty() {
+                                    let chunk = Event::StringChunk(pending);
+                                    self.events.push(chunk);
+                                }
+                                self.events.push(Event::StringDone(acc.clone()));
+                                let v = Value::String(acc);
+                                self.attach(v);
+                            }
                         }
-                        self.events.push(Event::StringDone(acc));
-                        self.done = true;
-                        self.mode = Mode::TopDone;
                     }
                     '\\' => {
                         it.next();
-                        self.mode = Mode::Escape { acc, pending };
+                        self.mode = Mode::Esc { acc, pending, role };
                     }
                     _ => {
-                        let mut acc = acc;
-                        let mut pending = pending;
                         acc.push(c);
                         pending.push(c);
                         it.next();
-                        self.mode = Mode::StringVal { acc, pending };
+                        self.mode = Mode::Str { acc, pending, role };
                     }
                 },
-                Mode::Escape {
+                Mode::Esc {
                     mut acc,
                     mut pending,
+                    role,
                 } => {
                     it.next();
-                    match c {
-                        'n' => acc.push('\n'),
-                        't' => acc.push('\t'),
-                        'r' => acc.push('\r'),
-                        'b' => acc.push('\u{8}'),
-                        'f' => acc.push('\u{C}'),
-                        '"' => acc.push('"'),
-                        '\\' => acc.push('\\'),
-                        '/' => acc.push('/'),
+                    let decoded = match c {
+                        'n' => '\n',
+                        't' => '\t',
+                        'r' => '\r',
+                        'b' => '\u{8}',
+                        'f' => '\u{C}',
+                        '"' => '"',
+                        '\\' => '\\',
+                        '/' => '/',
                         'u' => {
-                            self.mode = Mode::UnicodeEscape {
+                            self.mode = Mode::Uni {
                                 hex: String::new(),
                                 acc,
                                 pending,
+                                role,
                             };
                             continue;
                         }
@@ -263,14 +443,16 @@ impl Machine {
                             self.poison(SYNTAX);
                             continue;
                         }
-                    }
-                    pending.push(acc.chars().last().expect("just pushed"));
-                    self.mode = Mode::StringVal { acc, pending };
+                    };
+                    acc.push(decoded);
+                    pending.push(decoded);
+                    self.mode = Mode::Str { acc, pending, role };
                 }
-                Mode::UnicodeEscape {
+                Mode::Uni {
                     mut hex,
                     mut acc,
                     mut pending,
+                    role,
                 } => {
                     if c.is_ascii_hexdigit() {
                         hex.push(c);
@@ -280,20 +462,141 @@ impl Machine {
                             let ch = char::from_u32(code).unwrap_or('\u{FFFD}');
                             acc.push(ch);
                             pending.push(ch);
-                            self.mode = Mode::StringVal { acc, pending };
+                            self.mode = Mode::Str { acc, pending, role };
                         } else {
-                            self.mode = Mode::UnicodeEscape { hex, acc, pending };
+                            self.mode = Mode::Uni {
+                                hex,
+                                acc,
+                                pending,
+                                role,
+                            };
                         }
                     } else {
                         self.poison(SYNTAX);
                     }
                 }
+                Mode::ExpectKey { allow_close } => match c {
+                    c if is_ws(c) => {
+                        it.next();
+                        self.mode = Mode::ExpectKey { allow_close };
+                    }
+                    '"' => {
+                        it.next();
+                        self.mode = Mode::Str {
+                            acc: String::new(),
+                            pending: String::new(),
+                            role: Role::Key,
+                        };
+                    }
+                    '}' if allow_close => {
+                        it.next();
+                        self.close();
+                    }
+                    _ => {
+                        self.poison(SYNTAX);
+                    }
+                },
+                Mode::ExpectValue { allow_close } => match c {
+                    c if is_ws(c) => {
+                        it.next();
+                        self.mode = Mode::ExpectValue { allow_close };
+                    }
+                    '"' => {
+                        it.next();
+                        self.mode = Mode::Str {
+                            acc: String::new(),
+                            pending: String::new(),
+                            role: Role::Value,
+                        };
+                    }
+                    'n' => {
+                        it.next();
+                        self.mode = Mode::Literal {
+                            kind: LitKind::Null,
+                            rest: LitKind::Null.rest_init(),
+                        };
+                    }
+                    't' => {
+                        it.next();
+                        self.mode = Mode::Literal {
+                            kind: LitKind::True,
+                            rest: LitKind::True.rest_init(),
+                        };
+                    }
+                    'f' => {
+                        it.next();
+                        self.mode = Mode::Literal {
+                            kind: LitKind::False,
+                            rest: LitKind::False.rest_init(),
+                        };
+                    }
+                    '0'..='9' | '-' => {
+                        it.next();
+                        self.mode = Mode::Number(c.to_string());
+                    }
+                    '{' => {
+                        it.next();
+                        self.open(true);
+                    }
+                    '[' => {
+                        it.next();
+                        self.open(false);
+                    }
+                    ']' if allow_close => {
+                        it.next();
+                        self.close();
+                    }
+                    _ => {
+                        self.poison(SYNTAX);
+                    }
+                },
+                Mode::ExpectColon => match c {
+                    c if is_ws(c) => {
+                        it.next();
+                        self.mode = Mode::ExpectColon;
+                    }
+                    ':' => {
+                        it.next();
+                        self.mode = Mode::ExpectValue { allow_close: false };
+                    }
+                    _ => {
+                        self.poison(SYNTAX);
+                    }
+                },
+                Mode::AfterItem { obj } => match c {
+                    c if is_ws(c) => {
+                        it.next();
+                        self.mode = Mode::AfterItem { obj };
+                    }
+                    ',' => {
+                        it.next();
+                        self.mode = if obj {
+                            Mode::ExpectKey { allow_close: false }
+                        } else {
+                            Mode::ExpectValue { allow_close: false }
+                        };
+                    }
+                    '}' if obj => {
+                        it.next();
+                        self.close();
+                    }
+                    ']' if !obj => {
+                        it.next();
+                        self.close();
+                    }
+                    _ => {
+                        self.poison(SYNTAX);
+                    }
+                },
             }
         }
         // Per-feed chunk granularity: one StringChunk per feed that saw
-        // content, not one per character.
-        if let Mode::StringVal { pending, .. } = &mut self.mode {
-            if !pending.is_empty() {
+        // content (value-role strings only — keys stay chunk-free).
+        if let Mode::Str { pending, role, .. }
+        | Mode::Esc { pending, role, .. }
+        | Mode::Uni { pending, role, .. } = &mut self.mode
+        {
+            if !pending.is_empty() && *role == Role::Value {
                 let chunk = Event::StringChunk(std::mem::take(pending));
                 self.events.push(chunk);
             }
@@ -341,6 +644,20 @@ fn valid_number_shape(s: &str) -> bool {
         }
     }
     i == b.len()
+}
+
+/// `serde_json::Number` parsing that never panics; `None` when the text is
+/// not a JSON number.
+trait FromStrChecked {
+    fn from_str_checked(raw: &str) -> Option<Value>;
+}
+
+impl FromStrChecked for Value {
+    fn from_str_checked(raw: &str) -> Option<Value> {
+        serde_json::from_str::<serde_json::Number>(raw)
+            .ok()
+            .map(Value::Number)
+    }
 }
 
 #[cfg(test)]
@@ -495,14 +812,140 @@ mod tests {
 }
 
 #[cfg(test)]
-mod dbg {
-    use super::Machine;
+mod containers {
+    use super::{Event, Machine};
+
+    fn feed_all(m: &mut Machine, chunks: &[&str]) {
+        for c in chunks {
+            m.feed_str(c);
+        }
+    }
+
     #[test]
-    fn dbg_chunks() {
+    fn nested_array_events() {
         let mut m = Machine::new(512);
-        m.feed_str("\"a");
-        eprintln!("after feed1: {:?}", m.take_events());
-        m.feed_str("b\"");
-        eprintln!("after feed2: {:?}", m.take_events());
+        feed_all(&mut m, &["[1,", "[2,", "3]]"]);
+        m.flush();
+        assert_eq!(
+            m.take_events(),
+            vec![
+                Event::ArrayStart,
+                Event::NumberDone("1".to_string()),
+                Event::ArrayStart,
+                Event::NumberDone("2".to_string()),
+                Event::NumberDone("3".to_string()),
+                Event::ArrayEnd,
+                Event::ArrayEnd,
+            ]
+        );
+        assert!(m.is_top_done());
+        assert_eq!(m.truncated(), None);
+    }
+
+    #[test]
+    fn nested_object_events() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["{", "\"a\":{\"b\"", ":1}}"]);
+        m.flush();
+        assert_eq!(
+            m.take_events(),
+            vec![
+                Event::ObjectStart,
+                Event::ObjectKey("a".to_string()),
+                Event::ObjectStart,
+                Event::ObjectKey("b".to_string()),
+                Event::NumberDone("1".to_string()),
+                Event::ObjectEnd,
+                Event::ObjectEnd,
+            ]
+        );
+        assert!(m.is_top_done());
+    }
+
+    #[test]
+    fn whitespace_between_tokens() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["{ \"a\" : 1 , \"b\" : 2 }"]);
+        assert_eq!(
+            m.take_events(),
+            vec![
+                Event::ObjectStart,
+                Event::ObjectKey("a".to_string()),
+                Event::NumberDone("1".to_string()),
+                Event::ObjectKey("b".to_string()),
+                Event::NumberDone("2".to_string()),
+                Event::ObjectEnd,
+            ]
+        );
+    }
+
+    #[test]
+    fn object_key_across_chunks() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["{\"na", "me\": 1}"]);
+        assert_eq!(
+            m.take_events(),
+            vec![
+                Event::ObjectStart,
+                Event::ObjectKey("name".to_string()),
+                Event::NumberDone("1".to_string()),
+                Event::ObjectEnd,
+            ]
+        );
+    }
+
+    #[test]
+    fn empty_containers() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["[]"]);
+        assert_eq!(m.take_events(), vec![Event::ArrayStart, Event::ArrayEnd]);
+        assert!(m.is_top_done());
+
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["{}"]);
+        assert_eq!(m.take_events(), vec![Event::ObjectStart, Event::ObjectEnd]);
+        assert!(m.is_top_done());
+    }
+
+    #[test]
+    fn depth_512_passes() {
+        let deep = format!("{}1{}", "[".repeat(512), "]".repeat(512));
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &[&deep]);
+        m.flush();
+        assert_eq!(m.truncated(), None);
+        assert!(m.is_top_done());
+    }
+
+    #[test]
+    fn depth_513_truncates_at_depth() {
+        let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &[&over]);
+        assert_eq!(m.truncated(), Some("depth"));
+        let n = m.take_events().len();
+        assert!(n > 0);
+        // More input after truncation changes nothing and never panics.
+        feed_all(&mut m, &["[1,2,\"x\","]);
+        assert_eq!(m.truncated(), Some("depth"));
+        assert_eq!(m.take_events().len(), 0);
+    }
+
+    #[test]
+    fn trailing_comma_is_syntax() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["[1,]"]);
+        m.flush();
+        assert_eq!(m.truncated(), Some("syntax"));
+    }
+
+    #[test]
+    fn frames_are_exposed_for_snapshot() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &["{\"a\": [1,"]);
+        assert!(
+            m.snapshot_frames().len() >= 1,
+            "open containers on the stack"
+        );
     }
 }
