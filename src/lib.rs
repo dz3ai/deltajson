@@ -17,5 +17,7 @@
 
 pub mod buffer;
 pub mod error;
+pub mod events;
+pub mod state;
 
 pub use error::FinishError;
