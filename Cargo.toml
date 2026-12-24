@@ -7,8 +7,7 @@ license = "MIT OR Apache-2.0"
 description = "The streaming JSON parser for LLM tool calls - never fails"
 keywords = ["json", "llm", "streaming", "parser", "repair"]
 categories = ["parsing", "parser-implementations"]
-# TODO(user): set the GitHub URL once the repo is pushed, then uncomment.
-# repository = "https://github.com/<user>/deltajson"
+repository = "https://github.com/dz3ai/deltajson"
 
 [dependencies]
 serde_json = "1"
