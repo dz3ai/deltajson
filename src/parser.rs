@@ -78,11 +78,11 @@ impl Parser {
         self.machine.is_top_done()
     }
 
-    /// Borrow-drain the event stream: yields every event emitted since the
-    /// last drain, removing them as it goes (memory stays flat between
-    /// drains). See the `events` module docs for per-event semantics; call
-    /// this between feeds on large streams. Dropping the returned `Drain`
-    /// before full iteration discards the remaining events.
+    /// Take the current event batch as owned values (the borrowed view is
+    /// `event_refs`). The batch is whatever the most recent `feed` emitted;
+    /// see the `events` module docs for per-event semantics. Dropping the
+    /// returned `Drain` before full iteration discards the remaining
+    /// events of the batch.
     pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
         self.machine.drain_events()
     }

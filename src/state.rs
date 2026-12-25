@@ -405,12 +405,10 @@ impl Machine {
                         match Value::from_str_checked(&raw) {
                             Some(v) => {
                                 self.emit(Event::NumberDone(raw));
-                                let was_top = self.stack.is_empty();
+                                // attach sets TopDone (top level) or
+                                // AfterItem (inside a container); the
+                                // terminator `c` is reprocessed there.
                                 self.attach(v);
-                                if was_top {
-                                    // attach set TopDone; reprocess `c` there.
-                                }
-                                // else: attach set AfterItem; reprocess `c`.
                             }
                             None => self.poison(SYNTAX),
                         }
