@@ -19,7 +19,7 @@ LLM agent 循环中，模型输出的 tool-call 参数以**分片（delta）流�
 **定位**："the streaming JSON parser for LLM tool calls — never fails"。
 差异化组合 = **增量流式 + 永不失败 + serde 集成**，无现有 crate 同时具备三者。
 
-商业目标（来自前期调研，见 ~/src/rustyapps/rust-app-trend-research.md）：agent tooling 是 2025-2026 GitHub 增长最快的品类；本库是进入该生态的自底向上入口，采用渠道（awesome-rust、TWIR、PyO3 绑定、给 async-openai/rmcp 提集成 PR）见对话记录。
+动机：LLM agent tooling 是当前增长最快的 Rust 应用品类，工具调用参数永远以流式分片到达；生态里没有同时满足"增量流式 + 永不失败 + serde 集成"的解析器，本库填补该空位，并把语义决策（本文档与其后续版本）作为长期公开记录（ADR）维护。
 
 ## 目标 / 非目标 / 反目标
 
