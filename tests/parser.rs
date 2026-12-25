@@ -58,11 +58,19 @@ fn truncated_event_emitted_exactly_once_per_reason() {
         Some(&Event::Truncated("multiple".to_string()))
     );
 
-    // depth
+    // depth — exactly once (regression: depth used to double-emit)
     let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
     let mut p = Parser::new();
     p.feed(over.as_bytes());
     let events: Vec<Event> = p.drain_events().collect();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::Truncated(_)))
+            .count(),
+        1,
+        "Truncated(depth) must fire exactly once"
+    );
     assert_eq!(events.last(), Some(&Event::Truncated("depth".to_string())));
 
     // syntax
@@ -70,6 +78,16 @@ fn truncated_event_emitted_exactly_once_per_reason() {
     feed_all(&mut p, "{\"a\": 1 \"b\"");
     let events: Vec<Event> = p.drain_events().collect();
     assert_eq!(events.last(), Some(&Event::Truncated("syntax".to_string())));
+}
+
+#[test]
+fn dropping_a_drain_early_discards_the_remainder() {
+    // Documented contract of std::vec::Drain: dropping it before full
+    // iteration removes the remaining events. Consume fully or lose them.
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1,2,3]");
+    p.drain_events().take(1);
+    assert!(p.drain_events().next().is_none());
 }
 
 #[test]

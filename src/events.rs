@@ -13,14 +13,19 @@
 //!   normally, with reason `"depth"`, `"syntax"`, `"multiple"`, or
 //!   `"trailing"`. **No events follow a `Truncated`.**
 //! - Collect events into a `Vec<Event>` via `Parser::drain_events`; drain
-//!   between feeds to keep memory flat on large streams.
+//!   between feeds to keep memory flat on large streams. **Consuming a
+//!   `Drain` only partially (early `break`/`take`) discards the remaining
+//!   events** — iterate fully or accept the loss. **Consuming a
+//!   `Drain` only partially (early `break`/`take`) discards the remaining
+//!   events** — iterate fully or accept the loss.
 
 /// Events emitted by the state machine as JSON tokens complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// An object opened.
     ObjectStart,
-    /// An object key completed (raw, unescaped).
+    /// An object key completed — decoded exactly like a [`Event::StringDone`]
+    /// value (escapes resolved, lone surrogates → `U+FFFD`).
     ObjectKey(String),
     /// An object closed.
     ObjectEnd,

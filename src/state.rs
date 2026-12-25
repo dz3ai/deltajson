@@ -253,8 +253,7 @@ impl Machine {
     /// discarded) and emits one `Truncated("depth")` event.
     fn open(&mut self, obj: bool) {
         if self.stack.len() >= self.max_depth {
-            self.emit(Event::Truncated(DEPTH.to_string()));
-            self.poison(DEPTH);
+            self.poison(DEPTH); // emits Truncated("depth") exactly once
             return;
         }
         self.stack.push(if obj {
@@ -526,6 +525,7 @@ impl Machine {
                     let unpaired = hi.take().is_some();
                     if unpaired {
                         acc.push('\u{FFFD}');
+                        pending.push('\u{FFFD}');
                     }
                     acc.push(decoded);
                     pending.push(decoded);
@@ -1287,6 +1287,10 @@ mod fffd_consistency {
             vec![r#""\u4e2d文\u0041""#],
             // backslash at a chunk boundary, escape completes next feed
             vec![r#""ab\"#, r#"nb""#],
+            // C2 regression: lone surrogate followed by an escape
+            vec![r#""\uD800\n""#],
+            // control: lone surrogate followed by a \uXXXX escape
+            vec![r#""\uD800\u0041""#],
         ];
         for chunks in &cases {
             let mut m = Machine::new(512);

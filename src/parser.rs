@@ -78,7 +78,8 @@ impl Parser {
     /// Borrow-drain the event stream: yields every event emitted since the
     /// last drain, removing them as it goes (memory stays flat between
     /// drains). See the `events` module docs for per-event semantics; call
-    /// this between feeds on large streams.
+    /// this between feeds on large streams. Dropping the returned `Drain`
+    /// before full iteration discards the remaining events.
     pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
         self.machine.drain_events()
     }
