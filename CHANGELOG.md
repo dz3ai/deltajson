@@ -1,6 +1,29 @@
 # Changelog
 
-## 0.3.0 — 2026-12-25
+## deltajson 0.4.0 — 2026-12-25
+
+**Snapshot diagnostics + workspace split.**
+
+### Added
+- `deltajson::SnapshotDiagnostics` + `Parser::snapshot_with_diagnostics()` —
+  dot-paths of object pairs dropped for incompleteness (`"$.b"`), whether the
+  depth cap fired, and the path of any keyless scalar still mid-parse
+  (`"$[i]"`). Paths are display aids, joined verbatim without escaping.
+- Repository is now a Cargo workspace; `deltajson-tui` (see below) is a
+  member.
+
+### Changed
+- Nothing behavioral: `snapshot()` keeps its exact 0.3 semantics.
+
+## deltajson-tui 0.1.0 (`djdb`) — 2026-12-25
+
+**Interactive debugger for deltajson streaming parses** — ratatui TUI,
+three panes (event batch / snapshot with diagnostics markers / status),
+stepping controls (`n`, `N`, `space` auto-play, `r` reset, `q` quit),
+input from file / stdin / built-in sample, `--chunk-size` control.
+See the README in `deltajson-tui/`.
+
+## deltajson 0.3.0 — 2026-12-25
 
 **Borrowed event view — memory flat by construction.**
 
@@ -29,7 +52,7 @@
   carries inserted `U+FFFD`s — `StringDone == concat(chunks)` holds under
   observer semantics.
 
-## 0.2.0 — 2026-12-24
+## deltajson 0.2.0 — 2026-12-24
 
 **The event stream goes public.**
 
@@ -55,7 +78,7 @@
 - Events are now collected by default (they are the API); drain regularly —
   `reset()` drops undrained events.
 
-## 0.1.0 — 2026-12-23
+## deltajson 0.1.0 — 2026-12-23
 
 Initial release: never-fail streaming partial-JSON parsing
 (`feed`/`snapshot`/`finish`/`reset`), incremental UTF-8 buffering, WHATWG

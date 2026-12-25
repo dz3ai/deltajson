@@ -75,7 +75,13 @@ fn run(
             }
         }
         if app.playing {
-            app.step(1);
+            // Auto-play stops when the stream end has been processed.
+            if app.cursor() < app.total_chunks() || !app.finished {
+                app.step(1);
+            }
+            if app.finished {
+                app.playing = false;
+            }
         }
     }
 }

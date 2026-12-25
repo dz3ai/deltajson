@@ -58,6 +58,23 @@ Snapshot rules: open containers close with the content seen so far; a pair
 whose value never completed is dropped (no placeholders); duplicate keys:
 last wins (serde_json semantics).
 
+## Workspace
+
+This repository is a Cargo workspace:
+
+- **`deltajson/`** — the core crate (this README's subject)
+- **`deltajson-tui/`** — `djdb`, an interactive TUI debugger: step through a
+  stream chunk by chunk, watch the event batch and the live snapshot (with
+  diagnostics markers for dropped pairs / depth caps / pending scalars)
+
+```bash
+cargo install deltajson-tui
+djdb --sample            # built-in sample document
+djdb stream.jsonl --chunk-size 32
+```
+
+Keys: `n` next chunk · `N` next 10 · `space` auto-play · `r` reset · `q` quit.
+
 ## Events
 
 `Parser::drain_events` exposes the parse event stream (stable API since

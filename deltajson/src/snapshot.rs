@@ -264,6 +264,29 @@ mod diagnostics_tests {
     }
 
     #[test]
+    fn q1_ruling_lock_tests() {
+        // Non-zero top-level array index.
+        let (_, d) = snap_diag(&["[1,tru"]);
+        assert_eq!(d.pending_scalar, Some("$[1]".to_string()));
+        // Poison mid-value: held key survives as dropped, pending excluded.
+        let (_, d) = snap_diag(&["{\"a\":1,\"b\":x}"]);
+        assert_eq!(d.dropped_pairs, vec!["$.b".to_string()]);
+        assert_eq!(d.pending_scalar, None);
+        // Duplicate key where the dropped second pair collides with first.
+        let (_, d) = snap_diag(&["{\"a\":1,\"a\":\"tw"]);
+        assert_eq!(d.dropped_pairs, vec!["$.a".to_string()]);
+        // Empty key joins verbatim: the key owns the pending value, so the
+        // pair is dropped and pending is excluded (Q1 ruling).
+        let (_, d) = snap_diag(&["{\"\":tru"]);
+        assert_eq!(d.dropped_pairs, vec!["$.".to_string()]);
+        assert_eq!(d.pending_scalar, None);
+        // After a depth cap, the mode is Poisoned → no pending scalar.
+        let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
+        let (_, d) = snap_diag(&[&over]);
+        assert_eq!(d.pending_scalar, None);
+    }
+
+    #[test]
     fn special_keys_are_joined_verbatim_no_escaping() {
         // Documented: dot-paths are display/matching aids; special keys are
         // joined verbatim (potential ambiguity is accepted, Q2 ruling).

@@ -53,7 +53,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     );
     f.render_widget(para, chunks[1]);
 
-    let stop = app.parser.stop_reason().unwrap_or("none");
+    let stop = app.stop_reason().unwrap_or("none");
     let status = format!(
         "chunk {}/{} │ playing: {} │ complete: {} │ stop: {stop} │ finish: {} │ [n]ext [N]ext10 [space]play [r]eset [q]uit",
         app.cursor(),

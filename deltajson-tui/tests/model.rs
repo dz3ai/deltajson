@@ -56,6 +56,21 @@ fn reset_replays_from_scratch() {
 }
 
 #[test]
+fn top_level_scalar_becomes_value_at_stream_end() {
+    // I-1 regression: a document ending in a pending scalar (no terminator)
+    // must surface its value at stream end — not stay `null` forever.
+    let mut app = App::load("42", 8);
+    for _ in 0..app.total_chunks() {
+        app.step(1);
+    }
+    assert!(app.parser_finished());
+    // The pending scalar is carried by the finish outcome text, not by the
+    // snapshot (snapshot stays pre-finish best-effort per the 0.3 contract).
+    assert!(app.finish_text.as_deref().unwrap().contains("42"));
+    assert_eq!(app.snapshot, "null");
+}
+
+#[test]
 fn diagnostics_surfaced_from_snapshot() {
     let mut app = App::load(r#"{"a":1,"b":"tw"#, 16);
     for _ in 0..app.total_chunks() {
