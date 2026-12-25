@@ -94,7 +94,9 @@ exactly once when parsing stops normally (`"depth"/"syntax"/"multiple"/
 "trailing"`); no events follow it — query `stop_reason()` at any time
 instead. `reset()` drops the current batch.
 
-See `examples/speculative.rs` for the dispatch-before-stream-end pattern.
+More examples: `speculative.rs` (dispatch-before-stream-end),
+`agent_session.rs` (a three-scene animated agent-session demo covering the
+whole API), `ui_poll.rs`, `chunked.rs`, `async_tokio.rs`.
 
 ## Performance
 
