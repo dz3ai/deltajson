@@ -50,10 +50,45 @@ existing crate combines them:
 | `is_complete() -> bool` | a full top-level value has arrived |
 | `finish() -> Result<Value, FinishError>` | strict end-of-stream check |
 | `reset()` | discard a half-stream and reuse the parser |
+| `drain_events() -> Drain<'_, Event>` | borrow-drain the parsing event stream |
 
 Snapshot rules: open containers close with the content seen so far; a pair
 whose value never completed is dropped (no placeholders); duplicate keys:
 last wins (serde_json semantics).
+
+## Events
+
+`Parser::drain_events` exposes the parse event stream (stable API since
+0.2.0): `ObjectStart/ObjectKey/ObjectEnd/ArrayStart/ArrayEnd/StringChunk/
+StringDone/NumberDone/BoolDone/NullDone/Truncated`.
+
+```rust
+use deltajson::{Event, Parser};
+
+let mut p = Parser::new();
+for chunk in br#"{\"command\": \"rg\"}"#.chunks(6) {
+    p.feed(chunk);
+    for event in p.drain_events() {
+        if let Event::StringDone(v) = event {
+            println!("value complete: {v:?}"); // fire tools here, live
+        }
+    }
+}
+```
+
+Semantics that matter to consumers:
+
+- `StringDone == concat(StringChunk)` always — chunks are decoded (escapes,
+  WHATWG surrogate pairing, lone surrogates → `U+FFFD`).
+- `NumberDone` carries the raw text; a number still *pending* when
+  `finish()` is called is carried by the returned `Value`, not by events.
+- `Truncated` fires exactly once when parsing stops normally
+  (`"depth"/"syntax"/"multiple"/"trailing"`); **no events follow it**.
+- Memory contract: events accumulate between drains — call
+  `drain_events()` after each feed on large streams. `reset()` drops
+  undrained events.
+
+See `examples/speculative.rs` for the dispatch-before-stream-end pattern.
 
 ## Performance
 

@@ -263,7 +263,9 @@ fn long_lived_parser_reuse_with_independent_event_streams() {
     // Document 1: abandoned half-way via reset (finish would consume it).
     feed_all(&mut p, "{\"op\":\"add\",\"n\":1");
     let first: Vec<Event> = p.drain_events().collect();
-    assert!(first.iter().any(|e| matches!(e, Event::ObjectKey(k) if k == "op")));
+    assert!(first
+        .iter()
+        .any(|e| matches!(e, Event::ObjectKey(k) if k == "op")));
     p.reset();
     // reset drops undrained events (documented contract).
     assert!(p.drain_events().next().is_none());
