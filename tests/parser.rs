@@ -1,4 +1,4 @@
-use deltajson::{FinishError, Parser};
+use deltajson::{Event, FinishError, Parser};
 use serde_json::{json, Value};
 
 fn feed_all(p: &mut Parser, s: &str) {
@@ -9,6 +9,67 @@ fn finish_value(s: &str) -> Result<Value, FinishError> {
     let mut p = Parser::new();
     feed_all(&mut p, s);
     p.finish()
+}
+
+#[test]
+fn drain_events_stream_and_clear() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1,\"a");
+    let events: Vec<Event> = p.drain_events().collect();
+    assert_eq!(
+        events,
+        vec![
+            Event::ArrayStart,
+            Event::NumberDone("1".to_string()),
+            Event::StringChunk("a".to_string()),
+        ]
+    );
+    // Draining clears: the next drain is empty.
+    assert!(p.drain_events().next().is_none());
+}
+
+#[test]
+fn truncated_event_emitted_exactly_once_per_reason() {
+    // trailing
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1] xx");
+    let events: Vec<Event> = p.drain_events().collect();
+    assert_eq!(
+        events.last(),
+        Some(&Event::Truncated("trailing".to_string()))
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::Truncated(_)))
+            .count(),
+        1
+    );
+    // No events after the Truncated transition event.
+    p.feed(b"more");
+    assert!(p.drain_events().next().is_none());
+
+    // multiple
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1][2]");
+    let events: Vec<Event> = p.drain_events().collect();
+    assert_eq!(
+        events.last(),
+        Some(&Event::Truncated("multiple".to_string()))
+    );
+
+    // depth
+    let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
+    let mut p = Parser::new();
+    p.feed(over.as_bytes());
+    let events: Vec<Event> = p.drain_events().collect();
+    assert_eq!(events.last(), Some(&Event::Truncated("depth".to_string())));
+
+    // syntax
+    let mut p = Parser::new();
+    feed_all(&mut p, "{\"a\": 1 \"b\"");
+    let events: Vec<Event> = p.drain_events().collect();
+    assert_eq!(events.last(), Some(&Event::Truncated("syntax".to_string())));
 }
 
 #[test]

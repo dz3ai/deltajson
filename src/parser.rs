@@ -2,6 +2,7 @@
 
 use crate::buffer::Buffer;
 use crate::error::FinishError;
+use crate::events::Event;
 use crate::snapshot::snapshot;
 use crate::state::Machine;
 use serde_json::Value;
@@ -72,6 +73,14 @@ impl Parser {
     /// True once a complete top-level value has been seen.
     pub fn is_complete(&self) -> bool {
         self.machine.is_top_done()
+    }
+
+    /// Borrow-drain the event stream: yields every event emitted since the
+    /// last drain, removing them as it goes (memory stays flat between
+    /// drains). See the `events` module docs for per-event semantics; call
+    /// this between feeds on large streams.
+    pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
+        self.machine.drain_events()
     }
 
     /// Best-effort complete value for everything fed so far. Open strings

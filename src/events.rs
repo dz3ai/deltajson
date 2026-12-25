@@ -1,7 +1,21 @@
-//! Internal event stream (v0.1 unstable: hidden until v0.2 stabilization).
+//! Public event stream (stable since 0.2.0; semver applies).
+//!
+//! Semantics:
+//! - [`Event::StringChunk`] fires once per `Parser::feed` that saw string
+//!   content (value-role strings only; keys emit [`Event::ObjectKey`]).
+//!   Chunks are decoded: escapes resolved, surrogate pairs paired per
+//!   WHATWG, lone surrogates become `U+FFFD`. The invariant
+//!   `StringDone == concat(StringChunk)` always holds.
+//! - [`Event::NumberDone`] carries the raw number text. A number still
+//!   pending when `Parser::finish` is called is NOT observable as an
+//!   event (the returned `Value` carries it).
+//! - [`Event::Truncated`] fires exactly once at the moment parsing stops
+//!   normally, with reason `"depth"`, `"syntax"`, `"multiple"`, or
+//!   `"trailing"`. **No events follow a `Truncated`.**
+//! - Collect events into a `Vec<Event>` via `Parser::drain_events`; drain
+//!   between feeds to keep memory flat on large streams.
 
 /// Events emitted by the state machine as JSON tokens complete.
-#[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// An object opened.
@@ -19,13 +33,16 @@ pub enum Event {
     StringChunk(String),
     /// A string closed; carries the fully decoded value.
     StringDone(String),
-    /// A number completed; carries the raw text.
+    /// A number completed (terminated by structure or stream end at a
+    /// strict grammar boundary); carries the raw text.
     NumberDone(String),
     /// `true` or `false` completed.
     BoolDone(bool),
     /// `null` completed.
     NullDone,
-    /// The stream was truncated or poisoned; reason is `"depth"`,
-    /// `"syntax"`, or `"multiple"`.
+    /// Parsing stopped normally; fires exactly once at the transition.
+    /// Reason: `"depth"` (nesting cap), `"syntax"` (structural error),
+    /// `"multiple"` (second top-level document), `"trailing"` (invalid
+    /// content after the top-level value). No events follow this one.
     Truncated(String),
 }

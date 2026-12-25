@@ -145,18 +145,9 @@ impl Machine {
             done: false,
             max_depth,
             top: None,
-            collect_events: false,
+            collect_events: true,
             events: Vec::new(),
         }
-    }
-
-    /// Like [`Self::new`], but collects the `Event` stream (tests, and the
-    /// v0.2 public event API).
-    #[cfg(test)]
-    pub(crate) fn with_events(max_depth: usize) -> Self {
-        let mut m = Self::new(max_depth);
-        m.collect_events = true;
-        m
     }
 
     /// Emit an event if collection is on. This is what keeps a long-lived
@@ -167,12 +158,17 @@ impl Machine {
         }
     }
 
-    /// Take the events emitted since the last call.
-    /// Unused by the v0.1 facade (snapshot reads frames directly); this is
-    /// the entry point for the v0.2 public event API.
-    #[allow(dead_code)]
+    /// Take the events emitted since the last call (test-only; the public
+    /// path is `Parser::drain_events`).
+    #[cfg(test)]
     pub(crate) fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Borrow-drain the event stream: iterating yields each event once and
+    /// removes it, so memory stays flat between drains.
+    pub(crate) fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
+        self.events.drain(..)
     }
 
     /// True once the top-level value completed cleanly.
@@ -222,6 +218,8 @@ impl Machine {
     fn poison(&mut self, reason: Reason) {
         if self.truncated.is_none() {
             self.truncated = Some(reason);
+            // The transition event: exactly once, nothing follows it.
+            self.emit(Event::Truncated(reason.to_string()));
         }
         self.mode = Mode::Poisoned;
     }
@@ -794,7 +792,7 @@ mod tests {
     use super::{Event, Machine};
 
     fn machine() -> Machine {
-        Machine::with_events(512)
+        Machine::new(512)
     }
 
     fn feed_all(m: &mut Machine, chunks: &[&str]) {
@@ -944,8 +942,12 @@ mod tests {
         m.flush();
         assert_eq!(m.truncated(), Some("syntax"));
         assert!(!m.is_top_done());
-        assert!(m.take_events().is_empty(), "frozen state emits nothing new");
-        // Feeding more after poison changes nothing.
+        // The poison transition emits exactly one Truncated event...
+        assert_eq!(
+            m.take_events(),
+            vec![Event::Truncated("syntax".to_string())]
+        );
+        // ...and the frozen state emits nothing after it.
         feed_all(&mut m, &["more garbage"]);
         assert_eq!(m.take_events().len(), 0);
     }
@@ -956,7 +958,7 @@ mod containers {
     use super::{Event, Machine};
 
     fn machine() -> Machine {
-        Machine::with_events(512)
+        Machine::new(512)
     }
 
     fn feed_all(m: &mut Machine, chunks: &[&str]) {
@@ -1099,7 +1101,7 @@ mod escapes {
     use super::{Event, Machine};
 
     fn machine() -> Machine {
-        Machine::with_events(512)
+        Machine::new(512)
     }
 
     fn feed_all(m: &mut Machine, chunks: &[&str]) {
@@ -1203,7 +1205,7 @@ mod control_chars {
     use super::Machine;
 
     fn machine() -> Machine {
-        Machine::with_events(512)
+        Machine::new(512)
     }
 
     #[test]
@@ -1237,14 +1239,22 @@ mod events_memory {
     use super::Machine;
 
     #[test]
-    fn facade_machines_do_not_accumulate_events() {
+    fn drain_clears_and_undrained_accumulates() {
+        // Contract: events accumulate between drains (they are the API),
+        // and draining clears them — the "drain per feed" pattern keeps a
+        // long-lived parser memory-flat.
         let mut m = Machine::new(512);
+        m.feed_str("[1,");
+        assert_eq!(m.drain_events().by_ref().count(), 2); // ArrayStart, NumberDone
+        assert_eq!(m.drain_events().count(), 0);
+
         for _ in 0..1000 {
-            m.feed_str("{\"k\": \"some long value \"");
+            m.feed_str("\"chunk \"");
         }
-        assert!(
-            m.take_events().is_empty(),
-            "v0.1 facade must not accumulate events (memory grows with stream)"
-        );
+        // Undrained events accumulate (documented contract), bounded by
+        // how long the consumer waits — not by the total stream size:
+        let pending = m.drain_events().count();
+        assert_eq!(m.drain_events().count(), 0);
+        assert!(pending > 0);
     }
 }
