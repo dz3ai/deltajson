@@ -192,6 +192,52 @@ impl Machine {
         &self.stack
     }
 
+    /// Dot-path of a *keyless* scalar still mid-parse, if any (top-level
+    /// `"$"` or array element `"$[i]"`). Scalars owned by an object key are
+    /// excluded — they are reported as dropped pairs by the diagnostics
+    /// fold instead (spec Q1 ruling).
+    pub(crate) fn pending_scalar_path(&self) -> Option<String> {
+        let pending = matches!(
+            self.mode,
+            Mode::Number(_)
+                | Mode::Literal { .. }
+                | Mode::Str {
+                    role: Role::Value,
+                    ..
+                }
+                | Mode::Esc {
+                    role: Role::Value,
+                    ..
+                }
+                | Mode::Uni {
+                    role: Role::Value,
+                    ..
+                }
+        );
+        if !pending {
+            return None;
+        }
+        // A key directly owns any pending scalar: its pair will be dropped,
+        // so it is excluded from pending (innermost frame decides).
+        if let Some(Frame::Obj {
+            open_key: Some(_), ..
+        }) = self.stack.last()
+        {
+            return None;
+        }
+        let mut path = String::from("$");
+        for f in &self.stack {
+            match f {
+                Frame::Arr { items } => path += &format!("[{}]", items.len()),
+                Frame::Obj {
+                    open_key: Some(k), ..
+                } => path += &format!(".{k}"),
+                Frame::Obj { .. } => {}
+            }
+        }
+        Some(path)
+    }
+
     /// The completed top-level value, if the stream finished cleanly.
     pub(crate) fn top_value(&self) -> Option<&Value> {
         self.top.as_ref()

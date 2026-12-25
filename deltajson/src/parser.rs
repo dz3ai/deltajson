@@ -3,7 +3,7 @@
 use crate::buffer::Buffer;
 use crate::error::FinishError;
 use crate::events::{Event, EventRefs};
-use crate::snapshot::snapshot;
+use crate::snapshot::{snapshot, snapshot_with_diagnostics, SnapshotDiagnostics};
 use crate::state::Machine;
 use serde_json::Value;
 
@@ -108,6 +108,14 @@ impl Parser {
     /// dropped. Never panics; `O(open content)` per call.
     pub fn snapshot(&self) -> Value {
         snapshot(&self.machine)
+    }
+
+    /// Like [`Parser::snapshot`], plus diagnostics: the dot-paths of object
+    /// pairs dropped for incompleteness, whether the depth cap fired, and
+    /// the path of any keyless scalar still mid-parse. See
+    /// [`SnapshotDiagnostics`] for the exact contract.
+    pub fn snapshot_with_diagnostics(&self) -> (Value, SnapshotDiagnostics) {
+        snapshot_with_diagnostics(&self.machine)
     }
 
     /// End the stream: flush any pending scalar and strictly validate that
