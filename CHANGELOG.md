@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 — 2026-12-25
+
+**Borrowed event view — memory flat by construction.**
+
+### Added
+- `deltajson::EventRef<'a>` — borrowed projection of `Event` (`&str` items),
+  with `Event::as_ref()`.
+- `Parser::event_refs(&self) -> EventRefs<'_>` — zero-copy view of the
+  current event batch.
+- `Parser::stop_reason(&self) -> Option<&'static str>` — durable query for
+  why parsing stopped (`"depth"/"syntax"/"multiple"/"trailing"`), any time.
+- Allocation-counting probe (`tests/allocs.rs`): borrowed view allocates
+  identically to owned drain; allocations scale with event count (see
+  BENCHMARKS.md — the arena follow-up stays deferred with data).
+
+### Changed — batch semantics
+- **Each `feed()` starts a fresh event batch** (the previous batch is
+  cleared). "Events belong to the most recent feed": memory is flat without
+  draining; `drain_events()` now returns the *current* batch and "drain
+  after every feed" is optional rather than required. Consumers who
+  accumulated across feeds should collect per batch.
+- `examples/ui_poll.rs` switched to `event_refs`.
+
+### Fixed
+- Key-path lone high surrogates now decode to `U+FFFD` in `ObjectKey`
+  (previously silently dropped) and the final chunk of a string now always
+  carries inserted `U+FFFD`s — `StringDone == concat(chunks)` holds under
+  observer semantics.
+
 ## 0.2.0 — 2026-12-24
 
 **The event stream goes public.**

@@ -50,7 +50,9 @@ existing crate combines them:
 | `is_complete() -> bool` | a full top-level value has arrived |
 | `finish() -> Result<Value, FinishError>` | strict end-of-stream check |
 | `reset()` | discard a half-stream and reuse the parser |
-| `drain_events() -> Drain<'_, Event>` | borrow-drain the parsing event stream |
+| `drain_events() -> Drain<'_, Event>` | take the current event batch as owned values |
+| `event_refs() -> EventRefs<'_, _>` | borrow the current batch, zero-copy (`EventRef<'_>` items) |
+| `stop_reason() -> Option<&'static str>` | why parsing stopped (`"depth"/"syntax"/"multiple"/"trailing"`), any time |
 
 Snapshot rules: open containers close with the content seen so far; a pair
 whose value never completed is dropped (no placeholders); duplicate keys:
@@ -76,17 +78,21 @@ for chunk in br#"{\"command\": \"rg\"}"#.chunks(6) {
 }
 ```
 
-Semantics that matter to consumers:
+**Batch semantics (0.3.0):** events belong to the most recent feed — each
+`feed()` starts a fresh batch, so memory is flat *by construction*. Two
+views of the same batch:
 
-- `StringDone == concat(StringChunk)` always — chunks are decoded (escapes,
-  WHATWG surrogate pairing, lone surrogates → `U+FFFD`).
-- `NumberDone` carries the raw text; a number still *pending* when
-  `finish()` is called is carried by the returned `Value`, not by events.
-- `Truncated` fires exactly once when parsing stops normally
-  (`"depth"/"syntax"/"multiple"/"trailing"`); **no events follow it**.
-- Memory contract: events accumulate between drains — call
-  `drain_events()` after each feed on large streams. `reset()` drops
-  undrained events.
+- `event_refs()` — borrowed, zero-copy (`EventRef<'_>`, `&str` items)
+- `drain_events()` — owned (`Event`, moved out)
+
+`StringDone` always carries the complete decoded value; `StringChunk`s are
+the newly-seen text per feed. A consumer that processes every batch observes
+`concat(chunks) == StringDone` (escapes decoded, WHATWG surrogate pairing,
+lone surrogates → `U+FFFD`). A number still *pending* when `finish()` is
+called is carried by the returned `Value`, not by events. `Truncated` fires
+exactly once when parsing stops normally (`"depth"/"syntax"/"multiple"/
+"trailing"`); no events follow it — query `stop_reason()` at any time
+instead. `reset()` drops the current batch.
 
 See `examples/speculative.rs` for the dispatch-before-stream-end pattern.
 
