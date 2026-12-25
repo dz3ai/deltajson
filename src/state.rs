@@ -129,10 +129,7 @@ pub(crate) struct Machine {
     max_depth: usize,
     /// Completed top-level value (kept for snapshot after done).
     top: Option<Value>,
-    /// v0.1's facade reads frames, not events — collecting them for a
-    /// long-lived parser would grow memory with stream content. Tests and
-    /// the v0.2 event API enable collection explicitly.
-    collect_events: bool,
+    /// Current event batch (cleared by each `Parser::feed`).
     events: Vec<Event>,
 }
 
@@ -145,17 +142,14 @@ impl Machine {
             done: false,
             max_depth,
             top: None,
-            collect_events: true,
             events: Vec::new(),
         }
     }
 
-    /// Emit an event if collection is on. This is what keeps a long-lived
-    /// `Parser` memory-flat in v0.1: nothing accumulates per chunk.
+    /// Append to the current batch. Batches are cleared by each
+    /// `Parser::feed` — memory stays flat by construction.
     fn emit(&mut self, e: Event) {
-        if self.collect_events {
-            self.events.push(e);
-        }
+        self.events.push(e);
     }
 
     /// Take the events emitted since the last call (test-only; the public

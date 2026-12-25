@@ -143,7 +143,9 @@ impl Parser {
             .ok_or(FinishError::UnexpectedEnd)
     }
 
-    /// Reset for reuse with the same depth limit.
+    /// Reset for reuse with the same depth limit. Discards the current
+    /// event batch (undrained `drain_events`/`event_refs` content is
+    /// dropped) and all parse state.
     pub fn reset(&mut self) {
         self.buffer = Buffer::new();
         self.machine = Machine::new(self.max_depth);

@@ -15,3 +15,17 @@ count (re-parses the whole prefix each time), deltajson is single-pass
 O(n). Scenario B shows steady-state throughput at realistic chunk sizes.
 
 Run `cargo bench` to reproduce; numbers vary by machine but the ratio holds.
+
+## Allocation profile (v0.3 probe)
+
+Counting-allocator probe (`cargo test --test allocs`, 1.1 KB doc × 16-byte
+chunks, ~190 chunks): both consumption paths allocate **identically — 974
+calls / 72 KB**. Allocations scale with *event count* (each event owns a
+small `String`), not with stream bytes. The borrowed `event_refs` view adds
+zero extra allocations on top.
+
+Consequence for the arena design (A2): a byte-arena would collapse ~5
+allocs/chunk into near-zero, but wall-clock parity between `event_refs` and
+`drain_events` (47 µs vs 48 µs on the consumption bench) suggests the gain
+is in allocator pressure, not steady-state throughput. Deferred until a
+workload demonstrates allocator pressure as a bottleneck.

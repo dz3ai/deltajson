@@ -6,7 +6,7 @@
 //! Scenario B (large document, fewer chunks) shows steady-state throughput.
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use deltajson::Parser;
+use deltajson::{EventRef, Parser};
 use serde_json::Value;
 
 /// A realistic mid-size tool-call-args document (~1.1 KB).
@@ -42,6 +42,37 @@ fn streaming(doc: &str, chunk_size: usize) {
 
 fn bench(c: &mut Criterion) {
     let doc = sample_doc();
+
+    let mut group = c.benchmark_group("event-consumption-1KB-doc");
+    group.throughput(criterion::Throughput::Bytes(doc.len() as u64));
+    group.bench_function("owned-drain", |b| {
+        b.iter(|| {
+            let mut p = Parser::new();
+            for chunk in doc.as_bytes().chunks(16) {
+                p.feed(chunk);
+                for e in p.drain_events() {
+                    std::hint::black_box(e);
+                }
+            }
+            let _ = p.finish();
+        })
+    });
+    group.bench_function("borrowed-refs", |b| {
+        b.iter(|| {
+            let mut p = Parser::new();
+            for chunk in doc.as_bytes().chunks(16) {
+                p.feed(chunk);
+                for r in p.event_refs() {
+                    let EventRef::StringChunk(s) = r else {
+                        continue;
+                    };
+                    std::hint::black_box(s);
+                }
+            }
+            let _ = p.finish();
+        })
+    });
+    group.finish();
 
     let mut group = c.benchmark_group("scenario-A-1KB-doc-many-chunks");
     group.throughput(criterion::Throughput::Bytes(doc.len() as u64));
