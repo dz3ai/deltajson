@@ -51,3 +51,79 @@ pub enum Event {
     /// content after the top-level value). No events follow this one.
     Truncated(String),
 }
+
+/// A borrowed projection of [`Event`] — zero-copy read view of the current
+/// batch. Valid until the next `Parser::feed` / `reset` / `finish` (the
+/// batch belongs to the most recent feed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventRef<'a> {
+    /// An object opened.
+    ObjectStart,
+    /// An object key completed — decoded exactly like a
+    /// [`EventRef::StringDone`] value.
+    ObjectKey(&'a str),
+    /// An object closed.
+    ObjectEnd,
+    /// An array opened.
+    ArrayStart,
+    /// An array closed.
+    ArrayEnd,
+    /// String content decoded since the last feed (see [`Event::StringChunk`]).
+    StringChunk(&'a str),
+    /// A string closed; carries the fully decoded value.
+    StringDone(&'a str),
+    /// A number completed; carries the raw text.
+    NumberDone(&'a str),
+    /// `true` or `false` completed.
+    BoolDone(bool),
+    /// `null` completed.
+    NullDone,
+    /// Parsing stopped normally; fires exactly once at the transition (see
+    /// [`Event::Truncated`]).
+    Truncated(&'a str),
+}
+
+/// Borrowed iterator over the current event batch — see
+/// `Parser::event_refs`.
+pub struct EventRefs<'a> {
+    inner: std::slice::Iter<'a, Event>,
+}
+
+impl<'a> EventRefs<'a> {
+    pub(crate) fn new(inner: std::slice::Iter<'a, Event>) -> Self {
+        Self { inner }
+    }
+}
+
+impl<'a> Iterator for EventRefs<'a> {
+    type Item = EventRef<'a>;
+
+    fn next(&mut self) -> Option<EventRef<'a>> {
+        self.inner.next().map(Event::as_ref)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl<'a> ExactSizeIterator for EventRefs<'a> {}
+
+impl Event {
+    /// Borrowed projection of this event.
+    pub fn as_ref(&self) -> EventRef<'_> {
+        match self {
+            Event::ObjectStart => EventRef::ObjectStart,
+            Event::ObjectKey(k) => EventRef::ObjectKey(k),
+            Event::ObjectEnd => EventRef::ObjectEnd,
+            Event::ArrayStart => EventRef::ArrayStart,
+            Event::ArrayEnd => EventRef::ArrayEnd,
+            Event::StringChunk(s) => EventRef::StringChunk(s),
+            Event::StringDone(s) => EventRef::StringDone(s),
+            Event::NumberDone(raw) => EventRef::NumberDone(raw),
+            Event::BoolDone(b) => EventRef::BoolDone(*b),
+            Event::NullDone => EventRef::NullDone,
+            Event::Truncated(reason) => EventRef::Truncated(reason),
+        }
+    }
+}

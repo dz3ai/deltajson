@@ -2,7 +2,7 @@
 
 use crate::buffer::Buffer;
 use crate::error::FinishError;
-use crate::events::Event;
+use crate::events::{Event, EventRefs};
 use crate::snapshot::snapshot;
 use crate::state::Machine;
 use serde_json::Value;
@@ -63,6 +63,9 @@ impl Parser {
     /// (mid-character, mid-escape, mid-number); invalid UTF-8 bytes become
     /// `U+FFFD`. This never errors and never panics.
     pub fn feed(&mut self, chunk: &[u8]) {
+        // Events belong to the most recent feed: start a fresh batch (an
+        // empty feed also starts one — "most recent" is literal).
+        self.machine.clear_events();
         self.buffer.push(chunk);
         let s = self.buffer.take();
         if !s.is_empty() {
@@ -82,6 +85,22 @@ impl Parser {
     /// before full iteration discards the remaining events.
     pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
         self.machine.drain_events()
+    }
+
+    /// Borrowed view of the current event batch — the events emitted by the
+    /// most recent `feed`, valid until the next `feed` / `reset` /
+    /// `finish`. Memory stays flat by construction: each feed owns exactly
+    /// one batch, no draining required.
+    pub fn event_refs(&self) -> EventRefs<'_> {
+        self.machine.event_refs()
+    }
+
+    /// Why parsing stopped normally (`Some("depth" | "syntax" | "multiple" |
+    /// "trailing")`), or `None` while the stream is still parseable. The
+    /// durable counterpart of the transient `Event::Truncated` — use this
+    /// to query at any time, e.g. to mirror the error `finish` will report.
+    pub fn stop_reason(&self) -> Option<&'static str> {
+        self.machine.truncated()
     }
 
     /// Best-effort complete value for everything fed so far. Open strings

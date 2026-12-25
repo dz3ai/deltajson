@@ -171,13 +171,25 @@ impl Machine {
         self.events.drain(..)
     }
 
+    /// Borrowed view of the current batch (see `Parser::event_refs`).
+    pub(crate) fn event_refs(&self) -> crate::events::EventRefs<'_> {
+        crate::events::EventRefs::new(self.events.iter())
+    }
+
+    /// Discard the current event batch (called at the top of
+    /// `Parser::feed`: events belong to the most recent feed).
+    pub(crate) fn clear_events(&mut self) {
+        self.events.clear();
+    }
+
     /// True once the top-level value completed cleanly.
     pub(crate) fn is_top_done(&self) -> bool {
         self.done
     }
 
-    /// `Some(reason)` when the stream stopped parsing normally.
-    pub(crate) fn truncated(&self) -> Option<&str> {
+    /// `Some(reason)` when the stream stopped parsing normally. The reason
+    /// is a compile-time constant, so the reference truly is `'static`.
+    pub(crate) fn truncated(&self) -> Option<&'static str> {
         self.truncated
     }
 

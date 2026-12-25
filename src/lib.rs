@@ -23,5 +23,5 @@ pub mod snapshot;
 pub mod state;
 
 pub use error::FinishError;
-pub use events::Event;
+pub use events::{Event, EventRef};
 pub use parser::Parser;

@@ -1,4 +1,4 @@
-use deltajson::{Event, FinishError, Parser};
+use deltajson::{Event, EventRef, FinishError, Parser};
 use serde_json::{json, Value};
 
 fn feed_all(p: &mut Parser, s: &str) {
@@ -88,6 +88,71 @@ fn dropping_a_drain_early_discards_the_remainder() {
     feed_all(&mut p, "[1,2,3]");
     p.drain_events().take(1);
     assert!(p.drain_events().next().is_none());
+}
+
+#[test]
+fn event_refs_mirror_owned_events() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1,\"a");
+    let refs: Vec<EventRef> = p.event_refs().collect();
+    assert_eq!(
+        refs,
+        vec![
+            EventRef::ArrayStart,
+            EventRef::NumberDone("1"),
+            EventRef::StringChunk("a"),
+        ]
+    );
+}
+
+#[test]
+fn feed_clears_the_previous_batch() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1,");
+    assert_eq!(p.event_refs().count(), 2);
+    // A new feed starts a new batch — including an empty feed.
+    feed_all(&mut p, "");
+    assert_eq!(p.event_refs().count(), 0);
+    feed_all(&mut p, "2]");
+    let refs: Vec<EventRef> = p.event_refs().collect();
+    assert_eq!(refs, vec![EventRef::NumberDone("2"), EventRef::ArrayEnd]);
+    // drain takes the whole batch; the next drain is empty.
+    assert_eq!(p.drain_events().count(), 2);
+    assert!(p.drain_events().next().is_none());
+}
+
+#[test]
+fn stop_reason_tracks_the_machine() {
+    let mut p = Parser::new();
+    assert_eq!(p.stop_reason(), None);
+    feed_all(&mut p, "[1] xx");
+    assert_eq!(p.stop_reason(), Some("trailing"));
+    // Consistency with finish: trailing → TrailingCharacters.
+    assert!(matches!(
+        p.finish(),
+        Err(FinishError::TrailingCharacters(_))
+    ));
+
+    let mut p = Parser::new();
+    feed_all(&mut p, "{\"a\": 1 \"b\"");
+    assert_eq!(p.stop_reason(), Some("syntax"));
+    assert!(matches!(p.finish(), Err(FinishError::InvalidSyntax(_))));
+
+    let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
+    let mut p = Parser::new();
+    p.feed(over.as_bytes());
+    assert_eq!(p.stop_reason(), Some("depth"));
+    assert_eq!(p.finish(), Err(FinishError::DepthLimitExceeded));
+
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1][2]");
+    assert_eq!(p.stop_reason(), Some("multiple"));
+    assert_eq!(p.finish(), Err(FinishError::MultipleTopLevel));
+
+    let mut p = Parser::new();
+    feed_all(&mut p, "[1]");
+    assert_eq!(p.stop_reason(), None);
+    assert!(p.finish().is_ok());
 }
 
 #[test]
