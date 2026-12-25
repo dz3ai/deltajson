@@ -427,6 +427,11 @@ impl Machine {
                                     self.poison(SYNTAX);
                                     continue;
                                 }
+                                // An unpaired high surrogate at close
+                                // becomes U+FFFD (same rule as values).
+                                if hi.take().is_some() {
+                                    acc.push('\u{FFFD}');
+                                }
                                 self.emit(Event::ObjectKey(acc.clone()));
                                 if let Some(Frame::Obj { open_key, .. }) = self.stack.last_mut() {
                                     *open_key = Some(acc);
@@ -438,6 +443,7 @@ impl Machine {
                                 // becomes U+FFFD.
                                 if hi.take().is_some() {
                                     acc.push('\u{FFFD}');
+                                    pending.push('\u{FFFD}');
                                 }
                                 // Flush the trailing chunk before Done so no
                                 // content is lost when the string closes
@@ -465,6 +471,7 @@ impl Machine {
                         // surrogate means the pair never completed.
                         if hi.take().is_some() {
                             acc.push('\u{FFFD}');
+                            pending.push('\u{FFFD}');
                         }
                         // Raw control characters < 0x20 are invalid inside
                         // JSON strings (RFC 8259); strict like serde_json.
@@ -1256,5 +1263,75 @@ mod events_memory {
         let pending = m.drain_events().count();
         assert_eq!(m.drain_events().count(), 0);
         assert!(pending > 0);
+    }
+}
+
+#[cfg(test)]
+mod fffd_consistency {
+    use super::{Event, Machine};
+
+    fn feed_all(m: &mut Machine, chunks: &[&str]) {
+        for c in chunks {
+            m.feed_str(c);
+        }
+    }
+
+    /// Invariant: StringDone == concat(StringChunk) for any string content
+    /// (escapes decoded, surrogate pairs paired, lone surrogates → FFFD).
+    #[test]
+    fn done_equals_concat_of_chunks() {
+        let cases: Vec<Vec<&str>> = vec![
+            vec!["\"a\\nb\""],
+            vec![r#""\uD83D"#, r#"\uDE00""#],
+            vec![r#""x\uD800y""#],
+            vec![r#""\u4e2d文\u0041""#],
+            // backslash at a chunk boundary, escape completes next feed
+            vec![r#""ab\"#, r#"nb""#],
+        ];
+        for chunks in &cases {
+            let mut m = Machine::new(512);
+            feed_all(&mut m, chunks);
+            let mut concat = String::new();
+            let mut done = None;
+            for e in m.take_events() {
+                match e {
+                    Event::StringChunk(s) => concat.push_str(&s),
+                    Event::StringDone(s) => done = Some(s),
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                concat,
+                done.expect("string should close"),
+                "chunks: {chunks:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn lone_high_surrogate_in_key_becomes_fffd() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &[r#"{"\uD800": 1}"#]);
+        assert_eq!(
+            m.take_events(),
+            vec![
+                Event::ObjectStart,
+                Event::ObjectKey("\u{FFFD}".to_string()),
+                Event::NumberDone("1".to_string()),
+                Event::ObjectEnd,
+            ]
+        );
+    }
+
+    #[test]
+    fn value_close_puts_fffd_in_final_chunk() {
+        let mut m = Machine::new(512);
+        feed_all(&mut m, &[r#""x\uD800""#]);
+        let events = m.take_events();
+        let last_chunk = events.iter().find_map(|e| match e {
+            Event::StringChunk(s) => Some(s.clone()),
+            _ => None,
+        });
+        assert_eq!(last_chunk, Some("x\u{FFFD}".to_string()));
     }
 }
