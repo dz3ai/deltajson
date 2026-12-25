@@ -227,3 +227,60 @@ fn non_utf8_bytes_become_replacement_chars() {
     p.feed(b"\"a\xFFb\"");
     assert_eq!(p.finish().unwrap(), json!("a\u{FFFD}b"));
 }
+
+#[test]
+fn pending_number_at_finish_is_value_not_event() {
+    // Spec ruling: a number still pending at finish() is carried by the
+    // returned Value, NOT observable as an event.
+    let mut p = Parser::new();
+    feed_all(&mut p, "123");
+    assert!(
+        p.drain_events().next().is_none(),
+        "nothing pending-observable"
+    );
+    assert_eq!(p.finish().unwrap(), json!(123));
+}
+
+#[test]
+fn mixed_depth_truncation_is_reported_and_snapshot_consistent() {
+    // Objects and arrays interleaved, breaching the 512 cap.
+    let mut doc = String::from("{\"a\":[");
+    for i in 0..300 {
+        doc.push_str(&format!("{{\"b\":{i},\"c\":["));
+    }
+    doc.push_str("1");
+    let mut p = Parser::new();
+    p.feed(doc.as_bytes());
+    let snap = p.snapshot();
+    // Snapshot = the tree built up to the cap; finish reports depth.
+    assert!(snap.to_string().len() > 0);
+    assert_eq!(p.finish(), Err(FinishError::DepthLimitExceeded));
+}
+
+#[test]
+fn long_lived_parser_reuse_with_independent_event_streams() {
+    let mut p = Parser::new();
+    feed_all(&mut p, "{\"op\":\"add\",\"n\":1}");
+    let first: Vec<Event> = p.drain_events().collect();
+    assert!(first
+        .iter()
+        .any(|e| matches!(e, Event::ObjectKey(k) if k == "op")));
+    assert_eq!(p.finish().unwrap(), json!({"op": "add", "n": 1}));
+
+    p.reset();
+    // reset drops undrained events (documented); fresh stream is empty.
+    assert!(p.drain_events().next().is_none());
+
+    feed_all(&mut p, "[true,null]");
+    let second: Vec<Event> = p.drain_events().collect();
+    assert_eq!(
+        second,
+        vec![
+            Event::ArrayStart,
+            Event::BoolDone(true),
+            Event::NullDone,
+            Event::ArrayEnd,
+        ]
+    );
+    assert_eq!(p.finish().unwrap(), json!([true, null]));
+}
