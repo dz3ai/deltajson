@@ -115,6 +115,57 @@ More examples: `speculative.rs` (dispatch-before-stream-end),
 `agent_session.rs` (a three-scene animated agent-session demo covering the
 whole API), `ui_poll.rs`, `chunked.rs`, `async_tokio.rs`.
 
+## Provider adapters
+
+Two thin crates bridge popular LLM streaming APIs into the accumulator —
+no glue code, no HTTP stack:
+
+```toml
+# OpenAI (async-openai)
+deltajson-openai = "0.1"
+# Anthropic SSE events (serde wire types, no SDK dependency)
+deltajson-anthropic = "0.1"
+```
+
+**OpenAI** — feed each streamed delta; `id`/`name`/`arguments` fragments
+route by call `index` (plus the legacy `function_call` field):
+
+```rust
+use deltajson::calls::ToolCallStream;
+use deltajson_openai::ToolCallStreamExt;
+
+let mut calls = ToolCallStream::new();
+for chunk in stream {
+    for choice in &chunk.choices {
+        calls.feed_openai_delta(&choice.delta);
+    }
+}
+// OpenAI has no per-call completion marker — finalize at stream end:
+let results = calls.finish_all(); // Vec<(u32, Result<Value, FinishError>)>
+```
+
+**Anthropic** — deserialize each SSE `data:` payload into `AnthropicEvent`
+and feed it; `content_block_stop` finalizes the call automatically:
+
+```rust
+use deltajson::calls::ToolCallStream;
+use deltajson_anthropic::{AnthropicEvent, ToolCallStreamExt};
+
+let mut calls = ToolCallStream::new();
+for data in sse_data_payloads {
+    let event = AnthropicEvent::from_json(data)?;
+    calls.feed_anthropic_event(&event);
+    // live: calls.snapshot(index) / calls.snapshot_with_diagnostics(index)
+}
+let results = calls.finish_all();
+```
+
+Speculative dispatch works mid-stream: `calls.snapshot(index)` returns the
+best-effort arguments value for a call at any point, and
+`snapshot_with_diagnostics` reports dropped pairs / pending scalars /
+depth caps per call. A tool call that never streamed any non-empty
+arguments finalizes as `{}` (no-argument tool call).
+
 ## Blog
 
 Release notes and engineering write-ups live on my site:
@@ -150,11 +201,13 @@ Shipped:
 - **0.4** — `snapshot_with_diagnostics()` (`dropped_pairs`, `depth_capped`,
   `pending_scalar`), Cargo workspace, and `djdb` — the ratatui TUI debugger
   in `deltajson-tui` (`cargo install deltajson-tui`).
+- **0.5** — `deltajson::calls::ToolCallStream` (indexed multi-call
+  accumulator) + adapters: `deltajson-openai` (async-openai) and
+  `deltajson-anthropic` (Anthropic SSE wire types).
 
 Next (candidates, not yet committed):
 
-- **provider adapters** — separate crates bridging provider delta streams
-  (`async-openai`, MCP `rmcp`, Anthropic) into `Parser`.
+- **rmcp adapter** — MCP bridge, only when a real request lands.
 - **djdb phase 2** — replay files (`.jsonl` chunks), watch/breakpoints.
 - **diagnostics** — surface the poison kind (syntax/multiple/trailing) in
   `SnapshotDiagnostics`.

@@ -1,6 +1,6 @@
 //! djdb — interactive debugger for deltajson streaming parses.
 //!
-//! Usage: djdb <file> | --stdin | --sample [--chunk-size N]
+//! Usage: `djdb <file>` | `--stdin` | `--sample` [--chunk-size N]
 
 use deltajson_tui::model::App;
 use deltajson_tui::ui;

@@ -1,5 +1,32 @@
 # Changelog
 
+## deltajson 0.5.0 — 2026-12-26
+
+**Streaming tool-call accumulator + provider adapters.**
+
+### Added
+- `deltajson::calls::ToolCallStream` — provider-agnostic accumulator that
+  routes tool-call fragments by index to a per-call `Parser`:
+  `feed_delta(ToolCallDelta { index, id, name, arguments })`,
+  `calls()/call(index)` views, `snapshot(index)`,
+  `snapshot_with_diagnostics(index)`, `finish_call(index)` (idempotent,
+  caches outcomes), `finish_all()` (all known calls, index order, including
+  already-finalized ones), `is_finished(index)`.
+  `id`/`name` fragments concatenate; a call that never streamed non-empty
+  arguments finalizes as `{}`; feeding a finished call is ignored.
+- `deltajson-openai 0.1.0` — `ToolCallStreamExt::feed_openai_delta` for
+  `async-openai` 0.43 `ChatCompletionStreamResponseDelta` (`tool_calls`
+  chunks by index + legacy `function_call` → index 0).
+- `deltajson-anthropic 0.1.0` — `AnthropicEvent` serde wire types
+  (`content_block_start/delta/stop`, `#[serde(other)] Other`) and
+  `feed_anthropic_event`: `tool_use` start registers id/name,
+  `input_json_delta.partial_json` feeds arguments, `content_block_stop`
+  auto-finalizes the call.
+
+### Unchanged
+- Core deps stay at `serde_json` only; existing APIs of deltajson 0.4 are
+  unchanged. deltajson-tui now depends on deltajson 0.5.0.
+
 ## deltajson 0.4.0 — 2026-12-25
 
 **Snapshot diagnostics + workspace split.**
