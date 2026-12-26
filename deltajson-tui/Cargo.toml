@@ -2,7 +2,7 @@
 name = "deltajson-tui"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 description = "djdb - interactive debugger for deltajson streaming JSON parses"
 repository = "https://github.com/dz3ai/deltajson"
