@@ -30,9 +30,12 @@
 //! - `content_block_stop` → finalizes that call (`finish_call(index)`; its
 //!   outcome stays cached and is included by `finish_all()`);
 //! - text/thinking blocks and other event types (`message_start`,
-//!   `message_delta`, `message_stop`, `ping`, …) are ignored.
+//!   `message_delta`, `message_stop`, `ping`, …) are ignored;
+//! - a `content_block_stop` for an index that never started a tool call is
+//!   ignored (nothing to finalize).
 
-pub use deltajson::calls::{ToolCallDelta, ToolCallStream};
+pub use deltajson::calls::{CallView, ToolCallDelta, ToolCallStream};
+pub use deltajson::{FinishError, SnapshotDiagnostics};
 use serde::Deserialize;
 
 /// One Anthropic streaming SSE event (the `data:` JSON payload).

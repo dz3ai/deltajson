@@ -33,7 +33,8 @@
 //! Only the `chat-completion-types` feature of `async-openai` is enabled — no
 //! HTTP stack is pulled in.
 
-pub use deltajson::calls::{ToolCallDelta, ToolCallStream};
+pub use deltajson::calls::{CallView, ToolCallDelta, ToolCallStream};
+pub use deltajson::{FinishError, SnapshotDiagnostics};
 
 use async_openai::types::chat::ChatCompletionStreamResponseDelta;
 

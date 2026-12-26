@@ -119,7 +119,14 @@ impl ToolCallStream {
     }
 
     /// Feed one normalized fragment.
+    ///
+    /// A delta carrying no information at all (`id`, `name`, `arguments` all
+    /// `None`) is ignored and does not register a call — providers sometimes
+    /// emit bare-index placeholder chunks.
     pub fn feed_delta(&mut self, delta: ToolCallDelta<'_>) {
+        if delta.id.is_none() && delta.name.is_none() && delta.arguments.is_none() {
+            return;
+        }
         let state = self.calls.entry(delta.index).or_insert_with(CallState::new);
         if state.outcome.is_some() {
             return; // call already finished: ignore late fragments
@@ -356,6 +363,27 @@ mod tests {
         s.feed_delta(delta(0, None, Some("t"), Some("{\"files\": [\"a.rs\"")));
         assert_eq!(s.snapshot(0), Some(json!({"files": ["a.rs"]})));
         assert!(!s.is_finished(0));
+    }
+
+    #[test]
+    fn bare_index_delta_does_not_register_a_call() {
+        let mut s = ToolCallStream::new();
+        s.feed_delta(delta(0, None, None, None));
+        assert_eq!(s.calls().count(), 0);
+        assert!(s.finish_all().is_empty());
+        // A later real fragment for the same index still works.
+        s.feed_delta(delta(0, Some("id"), Some("t"), Some("{}")));
+        assert_eq!(s.finish_call(0), Some(Ok(json!({}))));
+    }
+
+    #[test]
+    fn finish_call_is_idempotent_on_error() {
+        let mut s = ToolCallStream::new();
+        s.feed_delta(delta(0, None, Some("t"), Some("{\"a\": 1, \"b\": x}")));
+        let first = s.finish_call(0).unwrap();
+        let second = s.finish_call(0).unwrap();
+        assert_eq!(first, second);
+        assert!(matches!(first, Err(FinishError::InvalidSyntax(_))));
     }
 
     #[test]
