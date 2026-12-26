@@ -56,6 +56,10 @@ impl ToolCallStreamExt for ToolCallStream {
                 });
             }
         }
+        // Legacy single-call field: deprecated upstream in favour of
+        // `tool_calls`, but still emitted by OpenAI-compatible providers —
+        // supported deliberately.
+        #[allow(deprecated)]
         if let Some(fc) = &delta.function_call {
             self.feed_delta(ToolCallDelta {
                 index: 0,
