@@ -16,6 +16,7 @@
 #![warn(missing_docs)]
 
 pub mod buffer;
+pub mod calls;
 pub mod error;
 pub mod events;
 pub mod parser;
