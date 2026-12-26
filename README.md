@@ -115,6 +115,13 @@ More examples: `speculative.rs` (dispatch-before-stream-end),
 `agent_session.rs` (a three-scene animated agent-session demo covering the
 whole API), `ui_poll.rs`, `chunked.rs`, `async_tokio.rs`.
 
+## Blog
+
+Release notes and engineering write-ups live on my site:
+**[dz3ai.github.io → deltajson posts](https://dz3ai.github.io/blog/)** (or
+browse the markdown in [`blog/`](blog/)). Releases are posted there with
+the `deltajson` project tag.
+
 ## Performance
 
 Against the naive "accumulate + re-parse per chunk" baseline
