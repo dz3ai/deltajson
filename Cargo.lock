@@ -407,6 +407,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "deltajson-anthropic"
+version = "0.1.0"
+dependencies = [
+ "deltajson",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "deltajson-openai"
 version = "0.1.0"
 dependencies = [

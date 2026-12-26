@@ -1,0 +1,13 @@
+[package]
+name = "deltajson-anthropic"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Anthropic SSE wire types adapter for deltajson: stream tool-use input fragments"
+repository = "https://github.com/dz3ai/deltajson"
+
+[dependencies]
+deltajson = { path = "../deltajson", version = "0.5.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
