@@ -104,7 +104,7 @@ pub enum Event {
 标准 cargo lib：`src/{lib,parser,state,buffer,snapshot}.rs`、`tests/`、`fuzz/`、`benches/`；README 首屏放定位语 + 用法 + 路线图（v0.2 events / v0.3 适配器 / PyO3）。
 
 ### 发布检查单
-`cargo test`（含 proptest 大样本）→ `cargo fuzz run` 各 target → criterion 出图 → docs.rs 干净构建 → 0.1.0 发布（严格 semver，1.0 前 API 标注稳定性等级）。
+`cargo test`（含 proptest 大样本）→ `cargo fuzz run` 各 target → criterion 出图 → docs.rs 干净构建 → **CI 绿色门禁：打 `v0.x` tag 前必须确认目标 commit 的 CI 全部通过（`scripts/release-check.sh`；红/未完成一律不打 tag、不 publish）** → 0.1.0 发布（严格 semver，1.0 前 API 标注稳定性等级）。完整清单见仓库根 `RELEASING.md`。
 
 ## Builder check 补充（2026-12-23，我自己以接手工程师视角审查后的裁定）
 

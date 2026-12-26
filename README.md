@@ -162,6 +162,12 @@ Next (candidates, not yet committed):
 - **arena** — byte-arena zero-copy events, only if allocator-pressure
   measurements justify it (see BENCHMARKS.md).
 
+## Releasing
+
+Release steps are in [RELEASING.md](RELEASING.md). Hard gate: **CI must be
+green on the commit being tagged before any `v0.x` tag is created or pushed**
+(`scripts/release-check.sh` enforces this locally).
+
 ## License
 
 MIT OR Apache-2.0.
