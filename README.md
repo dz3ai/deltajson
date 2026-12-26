@@ -139,11 +139,28 @@ chunks (~7 GiB/s single-core steady state).
 
 ## Roadmap
 
-- **v0.2** — stable public event stream (`ObjectKey`, `StringChunk`, …)
-  for token-level UI rendering and speculative tool dispatch.
-- **v0.3** — provider adapters (`async-openai`, MCP `rmcp`, Anthropic
-  delta formats) as separate crates.
-- Later — PyO3 bindings (the Python agent ecosystem deserves this too).
+Shipped:
+
+- **0.1** — never-fail streaming parser: `feed`/`snapshot`/`finish`,
+  incremental UTF-8 buffering, WHATWG surrogate semantics, depth cap.
+- **0.2** — stable public event stream (`ObjectKey`, `StringChunk`, …) for
+  token-level UI rendering and speculative tool dispatch.
+- **0.3** — borrowed event view (`event_refs`, `EventRef`), batch semantics
+  (each `feed` starts a fresh batch), `stop_reason()`.
+- **0.4** — `snapshot_with_diagnostics()` (`dropped_pairs`, `depth_capped`,
+  `pending_scalar`), Cargo workspace, and `djdb` — the ratatui TUI debugger
+  in `deltajson-tui` (`cargo install deltajson-tui`).
+
+Next (candidates, not yet committed):
+
+- **provider adapters** — separate crates bridging provider delta streams
+  (`async-openai`, MCP `rmcp`, Anthropic) into `Parser`.
+- **djdb phase 2** — replay files (`.jsonl` chunks), watch/breakpoints.
+- **diagnostics** — surface the poison kind (syntax/multiple/trailing) in
+  `SnapshotDiagnostics`.
+- **PyO3 bindings** — a Python package for the Python agent ecosystem.
+- **arena** — byte-arena zero-copy events, only if allocator-pressure
+  measurements justify it (see BENCHMARKS.md).
 
 ## License
 
