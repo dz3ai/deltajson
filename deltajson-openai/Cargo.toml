@@ -1,0 +1,15 @@
+[package]
+name = "deltajson-openai"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "async-openai adapter for deltajson: stream tool-call arguments fragment by fragment"
+repository = "https://github.com/dz3ai/deltajson"
+
+[dependencies]
+deltajson = { path = "../deltajson", version = "0.5.0" }
+async-openai = { version = "0.43", default-features = false, features = ["chat-completion-types"] }
+
+[dev-dependencies]
+serde_json = "1"

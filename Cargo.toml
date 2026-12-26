@@ -1,4 +1,4 @@
 [workspace]
-members = ["deltajson", "deltajson-tui"]
+members = ["deltajson", "deltajson-tui", "deltajson-openai"]
 exclude = ["fuzz"]
 resolver = "2"
