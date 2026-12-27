@@ -39,6 +39,7 @@ cargo install deltajson-tui && djdb --sample
 
 - crates.io: https://crates.io/crates/deltajson
 - GitHub: https://github.com/dz3ai/deltajson
+- Gitee 镜像: https://gitee.com/devdz/deltajson
 - docs.rs: https://docs.rs/deltajson
 
 设计记录（ADR）也放在仓库 `docs/superpowers/` 里。目前是 v0.5.0，0.x 阶段 API 可能还会动，欢迎轻拍、提 issue。如果觉得适合收录 Rust 日报，谢谢！

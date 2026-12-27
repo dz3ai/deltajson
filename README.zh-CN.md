@@ -60,6 +60,8 @@ Agent harness 在模型→工具边界需要三件事，而现有 crate 没有�
 
 ## 链接
 
+- GitHub: https://github.com/dz3ai/deltajson
+- Gitee 镜像: https://gitee.com/devdz/deltajson
 - crates.io: https://crates.io/crates/deltajson
 - docs.rs: https://docs.rs/deltajson
 - 设计记录（ADR）: [`docs/superpowers/`](docs/superpowers/)

@@ -26,9 +26,9 @@
 跑了下基准：对"累积重解析"这种朴素做法，7 字节小块 19.7×，32 KiB 块 11.7×（约 7 GiB/s 单核）。测试方面 100 万+ 性质用例、JSONTestSuite 283 个、fuzz 40 万次，零 panic。
 
 - GitHub: https://github.com/dz3ai/deltajson
+- Gitee 镜像: https://gitee.com/devdz/deltajson
 - crates.io: https://crates.io/crates/deltajson
 - docs.rs: https://docs.rs/deltajson
 
 0.x 版本，API 可能还会动，欢迎轻拍、提 issue。另外想问下大家：如果做 Python 绑定（PyO3）或者 MCP（rmcp）适配，哪个更值得先做？
 
-P.S. 暂时只放了 GitHub，如果这边访问不方便说一声，我可以同步一份 Gitee 镜像。

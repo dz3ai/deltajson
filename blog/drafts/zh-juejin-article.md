@@ -16,7 +16,7 @@ LLM 调用工具时，参数并不是以完整的 JSON 到达的——它是以 
 
 大多数 agent harness 的兜底做法是：把字符串攒起来，每来一个 chunk 就 `serde_json::from_str` 试一次，错了就吞掉重试。能跑，但代价是 chunk 一多就是 O(n²)，而且模型停下来之前你的 UI 什么都显示不出来。
 
-前阵子我用 Rust 写了一个小库处理这类输入（[deltajson](https://github.com/dz3ai/deltajson)）。有意思的部分其实不是"解析"，而是在实现过程中，被迫对"不完整到底是什么意思"反复做出定义——每一种输入类型、每一个边界情况都要给一个确定的答案。这篇文章就聊这些决定。
+前阵子我用 Rust 写了一个小库处理这类输入（[deltajson](https://github.com/dz3ai/deltajson)（[Gitee 镜像](https://gitee.com/devdz/deltajson)））。有意思的部分其实不是"解析"，而是在实现过程中，被迫对"不完整到底是什么意思"反复做出定义——每一种输入类型、每一个边界情况都要给一个确定的答案。这篇文章就聊这些决定。
 
 ## 先把契约定死
 
