@@ -2,9 +2,11 @@
 
 **标题**：解析半截 JSON：LLM 流式 tool call 的那些坑（Rust 实践）
 
-**标签**：Rust、JSON、LLM、Agent、解析器
+**标签**：Rust、LLM（新号如只能加 2 个标签，选这两个）
 
 ---
+
+> 导读：LLM 的 tool call 参数是流式分片到达的，任何时刻都是"半截 JSON"。这篇文章记录我为此写一个 Rust 解析库时，被迫对"不完整"做出的一系列语义定义——以及一个独立 oracle 怎么抓出两个真 bug。
 
 LLM 调用工具时，参数并不是以完整的 JSON 到达的——它是以 delta（分片）的形式流出来的。任意时刻你手上握着的字符串长这样：
 
@@ -92,12 +94,12 @@ UTF-8 这里有个好消息：Rust 的 `Utf8Error` 已经实现了 Unicode 的 m
 | Fuzz | 40 万+ 次，无 panic / 卡死 / OOM |
 | unsafe 代码 | `#![forbid(unsafe_code)]` |
 
-## 如果你在写 agent harness
+## 后记：项目地址
 
-这个库在 [crates.io](https://crates.io/crates/deltajson) 上（文档 [docs.rs](https://docs.rs/deltajson)，源码和设计记录在 [GitHub](https://github.com/dz3ai/deltajson)）。API 很小：`feed`、`snapshot`、`finish`——外加一条事件流（如果你想做实时渲染或者在模型停止之前提前分发工具）。v0.5 还有多调用累加器 `ToolCallStream` 和 OpenAI / Anthropic 两个适配 crate，以及一个 ratatui 写的终端调试器 `djdb`（`cargo install deltajson-tui && djdb --sample`）。
+文中这个库叫 `deltajson`，MIT/Apache-2.0 开源：GitHub（https://github.com/dz3ai/deltajson）、Gitee 镜像（https://gitee.com/devdz/deltajson）、crates.io（https://crates.io/crates/deltajson）、文档 docs.rs（https://docs.rs/deltajson）。设计记录（ADR）也在仓库里。v0.5 还带了多调用累加器 `ToolCallStream`、OpenAI / Anthropic 两个适配 crate，以及一个 ratatui 写的终端调试器 `djdb`（`cargo install deltajson-tui && djdb --sample`）。
 
-就算你不用这个库：**先写契约再写解析器**这个纪律——为每一类输入定义"不完整"是什么意思——不管最后用什么，都用得上。
+就算不用这个库：**先写契约再写解析器**这个纪律——为每一类输入定义"不完整"是什么意思——不管最后用什么，都用得上。
 
 ---
 
-*deltajson 0.5.0 · MIT/Apache-2.0 · 欢迎 issue / PR / 轻拍*
+*本文部分内容包含 AI 辅助创作。*
