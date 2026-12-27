@@ -42,6 +42,12 @@
 ### Changed
 - Nothing behavioral: `snapshot()` keeps its exact 0.3 semantics.
 
+## deltajson-tui 0.1.1 (`djdb`) — 2026-12-26
+
+- Dependency fix: `deltajson` requirement bumped to `^0.5.0` (0.1.0 still
+  pinned `^0.4.0`, so `cargo install deltajson-tui` kept pulling the older
+  core). No code changes.
+
 ## deltajson-tui 0.1.0 (`djdb`) — 2026-12-25
 
 **Interactive debugger for deltajson streaming parses** — ratatui TUI,
