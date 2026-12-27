@@ -31,6 +31,8 @@ git tag v0.x.y && git push origin v0.x.y
 - [ ] `cargo publish --dry-run` (core first, then dependents)
 - [ ] `cargo publish` in dependency order (e.g. `deltajson` → wait → `deltajson-tui`)
 - [ ] `git tag v0.x.y` + `git push origin v0.x.y`
+      (a push to `main` or any tag auto-mirrors to Gitee via the
+      `Mirror to Gitee` workflow, using the `GITEE_TOKEN` secret)
 - [ ] release post: write `blog/<date>-<slug>.md`, then
       `scripts/sync-blog-to-site.sh <file> <date> "<title>"`
 - [ ] announcement (GitHub Discussions / channels per `docs/` notes)

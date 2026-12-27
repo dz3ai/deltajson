@@ -1,0 +1,32 @@
+name: Mirror to Gitee
+
+on:
+  push:
+    branches: [main]
+    tags: ["*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitee
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Push branches and tags to Gitee
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "::warning::GITEE_TOKEN secret is not set; skipping mirror"
+            exit 0
+          fi
+          git push --force "https://devdz:${GITEE_TOKEN}@gitee.com/devdz/deltajson.git" \
+            "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
