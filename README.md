@@ -1,5 +1,7 @@
 # deltajson
 
+English | [简体中文](README.zh-CN.md)
+
 **The streaming JSON parser for LLM tool calls — never fails.**
 
 LLM tool-call arguments arrive as **streaming deltas**: at any instant the
