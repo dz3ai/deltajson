@@ -27,7 +27,7 @@ LLM 的工具调用参数不是一次性给的，是流式分片（delta）过�
 
 ## 数字
 
-- 1M+ 性质测试（任意合法 JSON × 任意切分 ≡ serde_json）、JSONTestSuite 283 fixtures、fuzz 40 万+ 次无 panic
+- 2 个性质测试 × 100 万例 = 200 万+ 性质测试（任意合法 JSON × 任意切分 ≡ serde_json）、JSONTestSuite 283 fixtures、fuzz 40 万+ 次无 panic
 - 对"累积重解析"朴素实现：7 字节小块下 19.7×，32 KiB 块下 11.7×（单核 ~7 GiB/s）
 
 ## 试试看
