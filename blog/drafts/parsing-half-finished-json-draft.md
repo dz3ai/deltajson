@@ -136,7 +136,7 @@ iterative with an explicit stack — no recursion anywhere.
 
 ## How we convinced ourselves it's correct
 
-- **1M+ property-test cases**: generate any JSON document, split it at any
+- **2M+ property-test cases** (two properties, 1M cases each): generate any JSON document, split it at any
   char boundaries into any number of chunks, feed, and assert `finish()`
   equals `serde_json::from_str` on the original. Every failure is a real
   differential bug.
@@ -163,7 +163,7 @@ week.
 |---|---|
 | vs naive accumulate-and-reparse | 11.7× (32 KiB chunks), 19.7× (7-byte chunks) |
 | Steady-state throughput | ~7 GiB/s single-core |
-| Property differential | 1M+ cases green |
+| Property differential | 2M+ cases green (two properties × 1M) |
 | JSONTestSuite | 283 fixtures, y_≡serde_json, n_ all rejected |
 | Fuzzing | 400k+ execs, no panic/hang/OOM |
 | Unsafe code | `#![forbid(unsafe_code)]` |

@@ -55,7 +55,7 @@ Agent harness 在模型→工具边界需要三件事，而现有 crate 没有�
 ## 性能与验证
 
 - 对比"累积后反复重解析"的朴素方案：32 KiB 块 **11.7×**，7 字节小块 **19.7×**（单核 ~7 GiB/s，见 [BENCHMARKS.md](BENCHMARKS.md)）
-- 100 万+ 性质差分（任意合法 JSON × 任意切分 ≡ `serde_json`）
+- 200 万+ 性质差分（两个性质测试各 100 万例；任意合法 JSON × 任意切分 ≡ `serde_json`）
 - JSONTestSuite 283 个 fixture 全过；fuzz 40 万+ 次无 panic
 
 ## 链接

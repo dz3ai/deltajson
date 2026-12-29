@@ -184,7 +184,7 @@ chunks (~7 GiB/s single-core steady state).
 ## Correctness
 
 - Property tests: any valid JSON × any chunk split ≡ `serde_json`
-  (1M+ cases in release checks).
+  (two properties, 1M cases each in release checks — 2M+ cases).
 - Differential tests: mid-stream snapshots ≡ an independent
   close-the-prefix oracle.
 - Fuzzing: arbitrary bytes → feed/snapshot/finish, no panic/hang/OOM.

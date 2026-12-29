@@ -75,7 +75,7 @@ UTF-8 这块有个好消息：Rust 的 `Utf8Error` 已经按 Unicode 的 maximal
 
 ## 怎么证明自己没写错
 
-- **100 万+ 性质测试**：随机生成一个合法 JSON，在任意字符边界切成任意多块，喂进去，断言 `finish()` 和 `serde_json::from_str` 原文算出来的一模一样。每吐出一个反例，就是实打实的一个差分 bug。
+- **200 万+ 性质测试（两个性质测试，各 100 万例）**：随机生成一个合法 JSON，在任意字符边界切成任意多块，喂进去，断言 `finish()` 和 `serde_json::from_str` 原文算出来的一模一样。每吐出一个反例，就是实打实的一个差分 bug。
 - **独立参照实现（oracle）**：把"闭合当前前缀"那套快照规则另起炉灶、换套实现再写一遍；性质测试断言每个前缀上，库的 snapshot 都得跟参照实现对得上。
 - **JSONTestSuite**：283 个测试文件全部通过——`y_*` 全部接受且值等于 serde_json，`n_*` 全部拒绝。
 - **Fuzz**：任意字节往 feed/snapshot/finish 里招呼，不 panic、不死循环、不 OOM。
@@ -89,7 +89,7 @@ UTF-8 这块有个好消息：Rust 的 `Utf8Error` 已经按 Unicode 的 maximal
 |---|---|
 | 对比"攒起来重解析" | 32 KiB 块 11.7×，7 字节小块 19.7× |
 | 稳态吞吐 | 单核 ~7 GiB/s |
-| 性质差分 | 100 万+ 例全绿 |
+| 性质差分 | 2 个性质测试 × 100 万例 = 200 万+ 全绿 |
 | JSONTestSuite | 283 个文件 y_≡serde_json，n_ 全拒 |
 | Fuzz | 40 万+ 次，无 panic / 死循环 / OOM |
 | unsafe 代码 | `#![forbid(unsafe_code)]` |
