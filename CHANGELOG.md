@@ -1,5 +1,20 @@
 # Changelog
 
+## deltajson 0.6.2 — 2027-01-01
+
+### Packaging
+- The crate now ships a README (`deltajson/README.md`, declared via
+  `readme`): the crates.io page had been empty since 0.1.0 because the
+  workspace-level README lives outside the published package root.
+- No API changes.
+
+## deltajson-tui 0.1.4 / deltajson-openai 0.1.2 / deltajson-anthropic 0.1.2 — 2027-01-01
+
+### Packaging
+- Same README fix for the adapter and tui crates: each now ships its own
+  README (`readme = "README.md"`), so the crates.io pages render usage,
+  examples, and links. No API changes; they still target `deltajson 0.6`.
+
 ## deltajson 0.6.1 — 2027-01-01
 
 ### Documentation

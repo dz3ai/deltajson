@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "deltajson"
-version = "0.6.0"
+version = "0.6.2"
 dependencies = [
  "criterion",
  "proptest",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "deltajson-anthropic"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "deltajson",
  "serde",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "deltajson-openai"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-openai",
  "deltajson",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "deltajson-tui"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "crossterm",
  "deltajson",

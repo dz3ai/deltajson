@@ -1,9 +1,10 @@
 [package]
 name = "deltajson"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
+readme = "README.md"
 description = "The streaming JSON parser for LLM tool calls - never fails"
 keywords = ["json", "llm", "streaming", "parser", "repair"]
 categories = ["parsing", "parser-implementations"]

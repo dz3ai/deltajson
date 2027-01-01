@@ -1,9 +1,10 @@
 [package]
 name = "deltajson-anthropic"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
+readme = "README.md"
 description = "Anthropic SSE wire types adapter for deltajson: stream tool-use input fragments"
 repository = "https://github.com/dz3ai/deltajson"
 
