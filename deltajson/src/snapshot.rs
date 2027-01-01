@@ -37,6 +37,22 @@ impl PoisonKind {
 
 /// Why-parts of the snapshot: what the parser confirmed, what it dropped,
 /// and what is still mid-flight. See `snapshot_with_diagnostics`.
+///
+/// # Example
+///
+/// A structural syntax error mid-stream: the held pair is reported as
+/// dropped, the pending fragment is excluded, and `poison` says why:
+///
+/// ```
+/// use deltajson::{Parser, PoisonKind};
+///
+/// let mut p = Parser::new();
+/// p.feed(br#"{"a": 1, "b": x}"#);
+/// let (value, diag) = p.snapshot_with_diagnostics();
+/// assert_eq!(value, serde_json::json!({"a": 1}));
+/// assert_eq!(diag.dropped_pairs, vec!["$.b".to_string()]);
+/// assert_eq!(diag.poison, Some(PoisonKind::Syntax));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SnapshotDiagnostics {
     /// Dot-paths (e.g. `"$.b"`, `"$.a.list[2]"`) of object members whose

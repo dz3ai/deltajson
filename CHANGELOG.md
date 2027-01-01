@@ -1,5 +1,14 @@
 # Changelog
 
+## deltajson 0.6.1 — 2027-01-01
+
+### Documentation
+- Doc examples for the parts that needed them: crate root (feed →
+  snapshot → finish), `ToolCallStream` (interleaved multi-call fragments),
+  `SnapshotDiagnostics` (dropped pairs + `PoisonKind`). Doctests run in CI,
+  so the examples stay honest. Adapters already had crate-level examples.
+- No API changes; 0.6.1 is a docs-only release.
+
 ## deltajson-tui 0.1.3 — 2027-01-01
 
 ### Fixed

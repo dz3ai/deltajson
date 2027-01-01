@@ -100,6 +100,7 @@ impl CallView<'_> {
 }
 
 /// Accumulates streamed tool calls: fragments are routed by provider call
+/// Streaming tool-call accumulator: routes provider fragments by call
 /// `index`, each call getting its own [`Parser`].
 ///
 /// - `id` / `name` fragments concatenate.
@@ -107,6 +108,30 @@ impl CallView<'_> {
 ///   finalizes as an empty object (`{}`) — the natural reading of a
 ///   call-forwarded no-argument tool call.
 /// - Feeding a call after it was finished is ignored.
+///
+/// # Example
+///
+/// Two interleaved streamed calls, fragments split mid-JSON — exactly what
+/// a provider stream looks like:
+///
+/// ```
+/// use deltajson::calls::{ToolCallDelta, ToolCallStream};
+///
+/// let mut calls = ToolCallStream::new();
+/// for (index, id, name, fragment) in [
+///     (0, Some("call_a"), Some("read_file"), Some(r#"{"path":"#)),
+///     (1, Some("call_b"), Some("write_file"), Some(r#"{"n": "#)),
+///     (0, None, None, Some(r#""src/main.rs"}"#)),
+///     (1, None, None, Some("2}")),
+/// ] {
+///     calls.feed_delta(ToolCallDelta { index, id, name, arguments: fragment });
+/// }
+/// assert_eq!(calls.call(0).unwrap().name, "read_file");
+/// assert_eq!(calls.call(1).unwrap().id, "call_b");
+/// let results = calls.finish_all();
+/// assert_eq!(results[0], (0, Ok(serde_json::json!({"path": "src/main.rs"}))));
+/// assert_eq!(results[1], (1, Ok(serde_json::json!({"n": 2}))));
+/// ```
 #[derive(Default)]
 pub struct ToolCallStream {
     calls: BTreeMap<u32, CallState>,
