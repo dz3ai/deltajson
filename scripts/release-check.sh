@@ -6,7 +6,7 @@
 # successful. Runs locally against the GitHub API (gh CLI, authenticated).
 set -euo pipefail
 COMMIT=$(git rev-parse HEAD)
-RUN=$(gh run list --commit "$COMMIT" --workflow CI --limit 1 \
+RUN=$(gh run list --commit "$COMMIT" --workflow ci.yml --limit 1 \
       --json databaseId,status,conclusion,name --jq '.[0]')
 if [ -z "$RUN" ] || [ "$RUN" = "null" ]; then
   echo "release-check: no CI run found for $COMMIT — push first, then re-run." >&2
