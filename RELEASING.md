@@ -16,6 +16,27 @@ scripts/release-check.sh
 git tag v0.x.y && git push origin v0.x.y
 ```
 
+## Pitfalls (learned the hard way, 2027-01-01)
+
+- **Workspace members don't inherit the root README.** The workspace
+  `README.md` lives outside every published package root, so each member
+  needs its own `README.md` plus `readme = "README.md"` in its Cargo.toml —
+  otherwise the crates.io page renders empty (all four pages were empty
+  from 0.1.0 to 0.6.1; nobody noticed for months).
+- **Verify the crates.io readme properly.** The crate-level `readme_url`
+  field can be stale, and the page HTML is JS-rendered (grepping it finds
+  nothing). The reliable check follows the redirect:
+  `curl -sL https://crates.io/api/v1/crates/<crate>/<version>/readme`
+  — missing readme returns `NoSuchKey`; present returns rendered HTML.
+- **`scripts/release-check.sh` matches CI by file name** (`--workflow
+  ci.yml`). A loose name filter once matched the "Mirror to Gitee" run,
+  which could pass the gate while CI was still running (fixed in
+  a521156; keep it that way).
+- **Watch for an extra `"` after raw strings** (`br#"…"#"`). The
+  E0765/E0766 error points *after* the real mistake because the string
+  swallows the rest of the snippet. Doc additions are where this usually
+  bites — grep for `#""` first when a doctest fails to parse.
+
 ## Release checklist
 
 - [ ] `cargo test --workspace --all-features` green locally
