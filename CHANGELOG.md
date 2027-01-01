@@ -1,5 +1,18 @@
 # Changelog
 
+## deltajson-tui 0.1.3 — 2027-01-01
+
+### Fixed
+- `djdb --help` / `-h` printed a usage page; `--version` / `-V` prints the
+  version. Previously any unrecognized argument was treated as a filename
+  and panicked (`cannot read --help: No such file or directory`).
+- Running with no input argument now exits 2 with a one-line hint instead
+  of panicking.
+
+### Other
+- Depends on `deltajson 0.6` (unchanged from 0.1.2; version bump only to
+  ship the CLI fix).
+
 ## deltajson 0.6.0 — 2027-01-01
 
 **Poison kind in snapshot diagnostics.**
