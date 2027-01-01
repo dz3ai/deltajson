@@ -1,5 +1,7 @@
 # rustcc.cn「大家的项目」发布稿
 
+**发布状态**：✅ 已发布 RustCC — <https://rustcc.cn/article?id=78de5216-a279-4ab9-9fbe-0e93574da957>
+
 **标题**：deltajson：永不失败的流式部分 JSON 解析器（LLM tool-call 流式参数）+ 调试器 djdb
 
 ---
