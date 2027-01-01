@@ -23,6 +23,9 @@
 - 0.5 加了 `ToolCallStream` 多 tool-call 累加器 + `deltajson-openai` / `deltajson-anthropic` 适配（按 index 路由碎片）
 - **`djdb`**：ratatui 三窗格终端调试器，`cargo install deltajson-tui && djdb --sample`，可以逐 chunk 单步喂，看事件批、快照树和诊断标记、`stop_reason`
 
+**【配图：发帖时在编辑器里上传 `blog/assets/djdb-v2ex.png`，插在这行下面】**
+（图注可用：`djdb --sample`，chunk 4/10 —— 快照里只有已完整流出的字段）
+
 跑了下基准：对“累积重解析”这种朴素做法，7 字节小块 19.7×，32 KiB 块 11.7×（约 7 GiB/s 单核）。测试方面两个性质测试各 100 万例（200 万+）、JSONTestSuite 283 个、fuzz 40 万+ 次，零 panic。
 
 - GitHub: https://github.com/dz3ai/deltajson
