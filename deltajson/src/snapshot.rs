@@ -11,6 +11,30 @@
 use crate::state::{Frame, Machine};
 use serde_json::Value;
 
+/// Why a stream stopped parsing normally (0.6 diagnostics). Depth-cap
+/// truncation is not a poison: it is reported via `depth_capped` instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoisonKind {
+    /// A second top-level value appeared after the first completed one.
+    MultipleTopLevel,
+    /// Non-whitespace content followed the completed top-level value.
+    Trailing,
+    /// A structural syntax error occurred mid-stream; the parser froze
+    /// at the last valid state.
+    Syntax,
+}
+
+impl PoisonKind {
+    pub(crate) fn from_reason(reason: &str) -> Option<PoisonKind> {
+        match reason {
+            "multiple" => Some(PoisonKind::MultipleTopLevel),
+            "trailing" => Some(PoisonKind::Trailing),
+            "syntax" => Some(PoisonKind::Syntax),
+            _ => None, // "depth" is reported via `depth_capped` instead
+        }
+    }
+}
+
 /// Why-parts of the snapshot: what the parser confirmed, what it dropped,
 /// and what is still mid-flight. See `snapshot_with_diagnostics`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -26,6 +50,11 @@ pub struct SnapshotDiagnostics {
     /// (top-level `"$"` or array element `"$[i]"`). Scalars owned by an
     /// object key are reported via `dropped_pairs` instead (Q1 ruling).
     pub pending_scalar: Option<String>,
+    /// Why the stream is no longer parsing normally, if it is not a depth
+    /// cap (that is reported via `depth_capped`). `Some` means content
+    /// after the poison point was consumed and discarded; snapshot
+    /// returns the reconstruction of the valid prefix.
+    pub poison: Option<PoisonKind>,
 }
 
 /// Best-effort complete value for the bytes seen so far. Never fails,
@@ -39,6 +68,9 @@ pub(crate) fn snapshot_with_diagnostics(machine: &Machine) -> (Value, SnapshotDi
     let mut diag = SnapshotDiagnostics::default();
     if machine.truncated() == Some("depth") {
         diag.depth_capped = true;
+    }
+    if let Some(reason) = machine.truncated() {
+        diag.poison = PoisonKind::from_reason(reason);
     }
     diag.pending_scalar = machine.pending_scalar_path();
 
@@ -259,6 +291,7 @@ mod diagnostics_tests {
                 dropped_pairs: vec![],
                 depth_capped: false,
                 pending_scalar: None,
+                poison: None,
             }
         );
     }
@@ -292,5 +325,40 @@ mod diagnostics_tests {
         // joined verbatim (potential ambiguity is accepted, Q2 ruling).
         let (_, d) = snap_diag(&["{\"a.b\":"]);
         assert_eq!(d.dropped_pairs, vec!["$.a.b".to_string()]);
+    }
+
+    // ---- poison kind (0.6 diagnostics) ----
+
+    #[test]
+    fn syntax_poison_is_reported() {
+        let (_, d) = snap_diag(&["{\"a\":1,\"b\":x}"]);
+        assert_eq!(d.poison, Some(crate::PoisonKind::Syntax));
+        assert!(!d.depth_capped);
+    }
+
+    #[test]
+    fn multiple_top_level_poison_is_reported() {
+        let (_, d) = snap_diag(&["{\"a\":1} {\"b\":2}"]);
+        assert_eq!(d.poison, Some(crate::PoisonKind::MultipleTopLevel));
+    }
+
+    #[test]
+    fn trailing_poison_is_reported() {
+        let (_, d) = snap_diag(&["{\"a\":1} xx"]);
+        assert_eq!(d.poison, Some(crate::PoisonKind::Trailing));
+    }
+
+    #[test]
+    fn clean_stream_has_no_poison() {
+        let (_, d) = snap_diag(&[r#"{"a": [1, {"b": null}], "c": true}"#]);
+        assert_eq!(d.poison, None);
+    }
+
+    #[test]
+    fn depth_cap_is_not_poison() {
+        let over = format!("{}1{}", "[".repeat(513), "]".repeat(513));
+        let (_, d) = snap_diag(&[&over]);
+        assert!(d.depth_capped);
+        assert_eq!(d.poison, None);
     }
 }

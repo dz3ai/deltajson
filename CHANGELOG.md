@@ -1,5 +1,24 @@
 # Changelog
 
+## deltajson 0.6.0 — 2027-01-01
+
+**Poison kind in snapshot diagnostics.**
+
+### Added
+- `deltajson::PoisonKind` — `MultipleTopLevel` / `Trailing` / `Syntax`.
+  Depth-cap truncation is not a poison: it stays on
+  `SnapshotDiagnostics::depth_capped`.
+- `SnapshotDiagnostics::poison: Option<PoisonKind>` — why the stream is no
+  longer parsing normally (if it is not a depth cap). Available on every
+  snapshot, including the frozen per-call diagnostics of
+  `ToolCallStream::snapshot_with_diagnostics`.
+
+### Breaking
+- `SnapshotDiagnostics` gains a field: exhaustive struct literals outside
+  the crate need `poison: None` (or `..Default::default()`). Bumped 0.5
+  → 0.6.0; `deltajson-tui 0.1.2` and both adapters (`0.1.1`) now depend
+  on `deltajson 0.6`.
+
 ## deltajson 0.5.0 — 2026-12-26
 
 **Streaming tool-call accumulator + provider adapters.**

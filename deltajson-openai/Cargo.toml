@@ -1,6 +1,6 @@
 [package]
 name = "deltajson-openai"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
@@ -8,7 +8,7 @@ description = "async-openai adapter for deltajson: stream tool-call arguments fr
 repository = "https://github.com/dz3ai/deltajson"
 
 [dependencies]
-deltajson = { path = "../deltajson", version = "0.5.0" }
+deltajson = { path = "../deltajson", version = "0.6.0" }
 async-openai = { version = "0.43", default-features = false, features = ["chat-completion-types"] }
 
 [dev-dependencies]

@@ -26,4 +26,4 @@ pub mod state;
 pub use error::FinishError;
 pub use events::{Event, EventRef};
 pub use parser::Parser;
-pub use snapshot::SnapshotDiagnostics;
+pub use snapshot::{PoisonKind, SnapshotDiagnostics};

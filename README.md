@@ -206,13 +206,14 @@ Shipped:
 - **0.5** — `deltajson::calls::ToolCallStream` (indexed multi-call
   accumulator) + adapters: `deltajson-openai` (async-openai) and
   `deltajson-anthropic` (Anthropic SSE wire types).
+- **0.6** — `SnapshotDiagnostics::poison` (`PoisonKind`: syntax /
+  multiple top-level / trailing) — snapshots now say *why* a stream is
+  no longer parsing normally.
 
 Next (candidates, not yet committed):
 
 - **rmcp adapter** — MCP bridge, only when a real request lands.
 - **djdb phase 2** — replay files (`.jsonl` chunks), watch/breakpoints.
-- **diagnostics** — surface the poison kind (syntax/multiple/trailing) in
-  `SnapshotDiagnostics`.
 - **PyO3 bindings** — a Python package for the Python agent ecosystem.
 - **arena** — byte-arena zero-copy events, only if allocator-pressure
   measurements justify it (see BENCHMARKS.md).
